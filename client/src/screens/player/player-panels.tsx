@@ -25,10 +25,14 @@ import {
   subtitleLabel,
   videoTransfer,
 } from '@/player/overlay-labels';
+import { usePacing } from '@/player/pacing/use-pacing';
+import { useStatsOverlay } from '@/player/pacing/stats-overlay-setting';
 import type { Clock } from '@/player/use-clock';
 import { usePlayerT, type PlayerT } from '@/player/use-player-t';
 import { useShell } from '@/shell/use-shell';
 import { colors, fonts } from '@/theme';
+
+import { OverlayToggle, PacingRows } from './pacing-info';
 
 export type PanelKind = 'audio' | 'subtitles' | 'version' | 'quality' | 'engine' | 'info';
 
@@ -269,6 +273,8 @@ function InfoTable({
     plainReasons(playback?.decision?.reasons, t).join('\n') ||
     (method ? t(`versions.plain.${method as 'direct'}`) : undefined);
   const ahead = clock ? Math.max(0, Math.round(clock.buffered - clock.position)) : undefined;
+  const pacing = usePacing(controller.engine, info?.video?.fps, true);
+  const [overlay, setOverlay] = useStatsOverlay();
   const engine = [
     controller.engine ? ENGINE_LABELS[controller.engine.kind] : '',
     stats?.decoder ?? '',
@@ -334,6 +340,15 @@ function InfoTable({
           </View>
         ))}
       </InfoRows>
+      {pacing ? (
+        <InfoRows
+          block={inlinePanels()}
+          label={pt('info.pacing.title')}
+          testID="player-info-pacing-rows">
+          <PacingRows pacing={pacing} streamybox={controller.engine?.kind === 'streamybox'} />
+        </InfoRows>
+      ) : null}
+      <OverlayToggle on={overlay} onToggle={() => setOverlay(!overlay)} />
       {better ? (
         <Focusable
           testID="player-info-better"
@@ -364,26 +379,27 @@ function InfoTable({
   );
 }
 
-/** Inline panel: no new window takes focus, so the rows hold it (Back closes, ▼ reaches the switch button). */
+/** Inline panel: no new window takes focus, so the rows hold it (Back closes, ▼ reaches the pacing rows and buttons). */
 function InfoRows({
-  anchor,
+  anchor = false,
+  block = anchor,
   label,
+  testID = 'player-info-rows',
   children,
 }: {
-  anchor: boolean;
+  anchor?: boolean;
+  /** A focus stop of its own (TV): ▼ scrolls the panel to it. */
+  block?: boolean;
   label: string;
+  testID?: string;
   children: ReactNode;
 }) {
   const { s } = useShell();
   const ref = useRef<View>(null);
   useInitialFocus(ref, anchor);
-  if (!anchor) return children;
+  if (!block) return children;
   return (
-    <Focusable
-      ref={ref}
-      testID="player-info-rows"
-      accessibilityLabel={label}
-      style={{ gap: s(10) }}>
+    <Focusable ref={ref} testID={testID} accessibilityLabel={label} style={{ gap: s(10) }}>
       {children}
     </Focusable>
   );

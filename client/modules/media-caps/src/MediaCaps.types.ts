@@ -45,6 +45,14 @@ export type DisplayInfo = {
   edrHeadroom?: number;
 };
 
+/** The app display's current mode (Android): physical pixels, Hz, and the rates offered at this resolution. */
+export type DisplayMode = {
+  width: number;
+  height: number;
+  refreshRate: number;
+  refreshRates: number[];
+};
+
 export type AudioOutputDevice = {
   type: string;
   name?: string | null;

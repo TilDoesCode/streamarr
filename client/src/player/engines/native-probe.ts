@@ -1,5 +1,11 @@
 import type { EngineHealth } from '../health/types';
-import type { EngineStats, SystemCause } from './types';
+import {
+  FRAME_RATE_REASONS,
+  type EngineStats,
+  type FrameRateReason,
+  type FrameRateRequest,
+  type SystemCause,
+} from './types';
 
 /** What patches/expo-video adds to a failed item: ExoPlayer's code name, AVFoundation's NSError and error log. */
 export type NativeError = {
@@ -187,5 +193,24 @@ export function toStats(raw: RawHealth | null | undefined): EngineStats {
   }
   if (typeof audioUnderruns === 'number') stats.audioUnderruns = audioUnderruns;
   if (typeof audioResyncs === 'number') stats.audioResyncs = audioResyncs;
+  const { maxConsecutiveDropped, frameProcessingOffsetUs } = raw;
+  if (finite(maxConsecutiveDropped)) stats.maxConsecutiveDropped = maxConsecutiveDropped;
+  if (finite(frameProcessingOffsetUs)) stats.frameProcessingOffsetUs = frameProcessingOffsetUs;
+  const request = frameRateRequest(raw.frameRateVote, raw.frameRateContent, raw.frameRateReason);
+  if (request) stats.frameRateRequest = request;
   return stats;
+}
+
+const finite = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/** A native vote report in the engine shape; unknown codes or rates are no request (nothing is guessed). */
+export function frameRateRequest(
+  rate: unknown,
+  content: unknown,
+  reason: unknown
+): FrameRateRequest | null {
+  if (!finite(rate) || rate < 0 || !finite(content) || content < 0) return null;
+  if (!FRAME_RATE_REASONS.includes(reason as FrameRateReason)) return null;
+  return { rate, content, reason: reason as FrameRateReason };
 }

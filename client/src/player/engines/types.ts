@@ -48,10 +48,32 @@ export type EngineTracks = {
   video?: EngineVideoInfo;
 };
 
+/** Why the native player asked the display for its rate (both players' `modeFrameRate` codes; `none` = cleared). */
+export const FRAME_RATE_REASONS = ['multiple', 'twin', 'noMode', 'unknown', 'none'] as const;
+export type FrameRateReason = (typeof FRAME_RATE_REASONS)[number];
+
+/** What the video surface last told the display: `rate` Hz (0 = no request) for `content` fps. */
+export type FrameRateRequest = { rate: number; content: number; reason: FrameRateReason };
+
 export type EngineStats = {
   decoder?: string;
   droppedFrames?: number;
   totalFrames?: number;
+  /** Frames the output dropped (mpv `frame-drop-count`); Streamybox stats v2. */
+  outputDroppedFrames?: number;
+  /** Frames the decoder dropped (mpv `decoder-frame-drop-count`); Streamybox stats v2. */
+  decoderDroppedFrames?: number;
+  /** Frames shown late (mpv `vo-delayed-frame-count`); Streamybox stats v2. */
+  delayedFrames?: number;
+  /** Audio/video offset in ms as the player measures it; Streamybox stats v2. */
+  avSyncMs?: number;
+  /** The player's measured video frame rate (mpv `estimated-vf-fps`); Streamybox stats v2. */
+  estimatedFps?: number;
+  /** Longest run of dropped frames (DecoderCounters); Exo only. */
+  maxConsecutiveDropped?: number;
+  /** Mean time a frame was ready before its due time, µs (negative = late); Exo only. */
+  frameProcessingOffsetUs?: number;
+  frameRateRequest?: FrameRateRequest;
   bandwidth?: number;
   /** What the audio output receives: `pcm` (decoded) or the bitstream codec (`eac3`, `truehd` …); Exo only. */
   audioEncoding?: string;

@@ -97,7 +97,62 @@
     "underruns": "{count, plural, one {# Aussetzer} other {# Aussetzer}}",
     "resyncs": "{count, plural, one {# Neusynchronisierung} other {# Neusynchronisierungen}}",
     "better": "{version} läuft auf diesem Gerät ohne Umwandlung.",
-    "switch": "Version wechseln"
+    "switch": "Version wechseln",
+    "pacing": {
+      "title": "Bildwiedergabe",
+      "display": "Anzeige",
+      "displayMode": "{width} × {height} · {hz} Hz",
+      "offers": "Bietet {rates} Hz",
+      "requested": "Angefragt",
+      "request": "{rate} Hz für {fps}-fps-Inhalt",
+      "reasons": {
+        "multiple": "passender Modus vorhanden",
+        "twin": "kein {fps}-Hz-Modus",
+        "noMode": "kein passender Modus",
+        "unknown": "Anzeigemodi unbekannt"
+      },
+      "noRequest": "Keine",
+      "noVote": "Keine: dieser Player kann keine Bildrate anfragen",
+      "cadence": "Bildtakt",
+      "verdict": {
+        "exact": "Gleichmäßig",
+        "near": "Fast gleichmäßig",
+        "pulldown": "Ruckelt (3:2-Pulldown)",
+        "uneven": "Ungleichmäßig: Bewegungen ruckeln"
+      },
+      "explain": {
+        "exact": "Jedes Bild steht gleich lange: {hz} Hz = {n} × {fps} fps",
+        "repeat": "Alle {seconds} s wird ein Bild wiederholt: {fps} fps bei {hz} Hz",
+        "skip": "Alle {seconds} s wird ein Bild ausgelassen: {fps} fps bei {hz} Hz",
+        "pulldown": "Bilder stehen abwechselnd 2 und 3 Takte, Schwenks ruckeln: {fps} fps bei {hz} Hz",
+        "uneven": "Bilder stehen unterschiedlich lange, Bewegungen ruckeln: {fps} fps bei {hz} Hz"
+      },
+      "pending": "Bildrate wird ermittelt",
+      "frames": "Bilder",
+      "dropped": "{total} ausgelassen · {recent} in den letzten {seconds} s",
+      "droppedTotal": "{total} ausgelassen",
+      "split": "Decoder {decoder} · Ausgabe {output} · verspätet {delayed}",
+      "maxRun": "Höchstens {count} am Stück",
+      "offset": "Bilder {ms} ms im Voraus",
+      "offsetLate": "Bilder {ms} ms zu spät",
+      "avSync": "A/V-Versatz",
+      "note": "Die Zähler für ausgelassene Bilder sehen nur Decoder und Ausgabe; Ruckeln durch die Bildwiederholrate der Anzeige zeigt der Bildtakt.",
+      "overlay": "Statistik-Overlay",
+      "overlayHint": "Zeigt diese Werte während der Wiedergabe in einer Ecke.",
+      "on": "An",
+      "off": "Aus",
+      "hudDrops": "Ausgelassen {total} · {recent} in {seconds} s",
+      "hudDropsTotal": "Ausgelassen {total}",
+      "hudAv": "A/V {ms} ms",
+      "hudLate": "verspätet {count}",
+      "short": {
+        "exact": "gleichmäßig",
+        "near": "1 Bild alle {seconds} s",
+        "pulldown": "3:2-Pulldown",
+        "uneven": "ungleichmäßig"
+      },
+      "avValue": "{ms} ms"
+    }
   },
   "notice": {
     "stepDown": "Wiedergabeart gewechselt, damit es weitergeht.",
