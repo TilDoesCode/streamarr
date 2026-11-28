@@ -287,19 +287,29 @@ class StreamyboxPlayerView(context: Context, appContext: AppContext) :
     voteFrameRate(reason)
   }
 
-  // Same vote as Streamarr's expo-video patch: the exact content rate, fixed source, only seamless switches; 0 clears.
+  // Same vote as Streamarr's expo-video patch: the mode-aware content rate, fixed source, only seamless switches; 0 clears.
   private fun voteFrameRate(reason: String) {
     val target = surface?.takeIf { it.isValid } ?: return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-    val rate = frameRate.pending() ?: return
+    val vote = frameRate.pending(refreshRates()) ?: return
     try {
-      val compatibility = if (rate > 0f) Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE else Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
-      target.setFrameRate(rate, compatibility, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
-      frameRate.sent(rate)
-      Log.i(TAG, "frame rate vote ${if (rate > 0f) rate else "cleared"} (${frameRate.source}, $reason) on ${surfaceWidth}x$surfaceHeight surface")
+      val compatibility = if (vote.rate > 0f) Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE else Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+      target.setFrameRate(vote.rate, compatibility, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
+      frameRate.sent(vote.rate)
+      Log.i(TAG, "frame rate vote $vote (${frameRate.source}, $reason) on ${surfaceWidth}x$surfaceHeight surface")
     } catch (error: Exception) {
-      Log.w(TAG, "frame rate vote $rate failed ($reason)", error)
+      Log.w(TAG, "frame rate vote $vote failed ($reason)", error)
     }
+  }
+
+  // The refresh rates of the display's modes at its current resolution, read on every vote (the display can change).
+  private fun refreshRates(): FloatArray {
+    val display = display ?: return FloatArray(0)
+    val current = display.mode
+    return display.supportedModes
+      .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+      .map { it.refreshRate }
+      .toFloatArray()
   }
 
   override fun surfaceCreated(holder: SurfaceHolder) {}
