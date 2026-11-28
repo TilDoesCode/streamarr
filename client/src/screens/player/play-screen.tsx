@@ -51,6 +51,7 @@ import {
 import { clock } from '@/player/format';
 import { noticeMs, noticeText, subtitleLabel } from '@/player/overlay-labels';
 import type { PlaybackPreferences } from '@/player/playback-api';
+import { useStatsOverlay } from '@/player/pacing/stats-overlay-setting';
 import { usePlayerClock } from '@/player/use-clock';
 import { useMediaSession } from '@/player/use-media-session';
 import { useCloseOnFailure } from './use-close-on-failure';
@@ -63,6 +64,7 @@ import { colors, useDesign, useFocusGap } from '@/theme';
 import { largeHeaderBottom, useHeaderInset } from './header-geometry';
 import { PlayerOverlay } from './player-overlay';
 import { PlayerPanels, type PanelKind } from './player-panels';
+import { StatsHud } from './stats-hud';
 import {
   cardButtons,
   failureReason,
@@ -179,6 +181,7 @@ export function PlayScreen() {
     controller?.engine,
     panel !== null
   );
+  const [statsOverlay] = useStatsOverlay();
   const serverNext = useNextEpisode(workId);
   const offlineNext = useOfflineNextEpisode(workId, account);
   const { offline } = useConnectivity();
@@ -666,6 +669,15 @@ export function PlayScreen() {
             onReplay={() => controller.replay()}
             onBack={backToDetails}
             onNext={playNext}
+          />
+        ) : null}
+        {statsOverlay && controller && playing && !pip && !failed && !showEndCard ? (
+          <StatsHud
+            engine={controller.engine}
+            serverFps={controller.playback?.mediaInfo?.video?.fps}
+            top={
+              large ? largeHeaderBottom(insets.top, s, windowControls) + s(16) : top + design.px(56)
+            }
           />
         ) : null}
         {controller ? (
