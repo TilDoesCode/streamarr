@@ -122,7 +122,7 @@ export function PacingRows({ pacing, streamybox }: { pacing: Pacing; streamybox:
           </Row>
         </>
       ) : null}
-      <Row label={pt('info.pacing.frames')} lines={2} testID="player-info-pacing-frames">
+      <Row label={pt('info.pacing.frames')} lines={3} testID="player-info-pacing-frames">
         <Text
           style={[
             value,
@@ -131,7 +131,7 @@ export function PacingRows({ pacing, streamybox }: { pacing: Pacing; streamybox:
           numberOfLines={1}>
           {frames?.[0] ?? pt('info.unknown')}
         </Text>
-        <Text style={muted} numberOfLines={1}>
+        <Text style={muted} numberOfLines={2}>
           {frames?.[1] ?? ''}
         </Text>
       </Row>

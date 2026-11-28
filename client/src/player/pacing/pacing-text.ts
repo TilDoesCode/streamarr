@@ -122,7 +122,7 @@ export function framesText(pacing: Pacing, pt: PlayerT, locale: string): [string
   if (typeof pacing.maxConsecutiveDropped === 'number')
     second.push(pt('info.pacing.maxRun', { count: pacing.maxConsecutiveDropped }));
   if (typeof pacing.frameProcessingOffsetUs === 'number') {
-    const ms = formatRate(Math.abs(Math.round(pacing.frameProcessingOffsetUs / 100) / 10), locale);
+    const ms = Math.abs(Math.round(pacing.frameProcessingOffsetUs / 1000));
     second.push(
       pt(pacing.frameProcessingOffsetUs >= 0 ? 'info.pacing.offset' : 'info.pacing.offsetLate', {
         ms,

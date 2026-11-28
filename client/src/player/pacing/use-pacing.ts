@@ -1,3 +1,5 @@
+'use no memo';
+// The pacing reads the engine's mutable snapshot on every render: memoising it would freeze the numbers.
 import { useEffect, useReducer, useRef } from 'react';
 
 import type { PlayerEngine } from '@/player/engines/types';
