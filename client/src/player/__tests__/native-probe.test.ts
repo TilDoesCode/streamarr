@@ -3,6 +3,7 @@ import { runningHint } from '@/player/recovery/status';
 
 import {
   failureReason,
+  frameRateRequest,
   mediaPart,
   ownFailure,
   systemCause,
@@ -149,5 +150,35 @@ describe('a decoder that is gone leaves the Info panel (S6w R9)', () => {
       decoder: undefined,
     });
     expect(toStats({ framesPresented: 9, bandwidthBps: 1e6 })).toStrictEqual({ bandwidth: 1e6 });
+  });
+});
+
+describe('frame pacing from the ExoPlayer probe', () => {
+  it('passes the decoder counters and the vote through', () => {
+    expect(
+      toStats({
+        framesDropped: 4,
+        framesPresented: 1000,
+        maxConsecutiveDropped: 2,
+        frameProcessingOffsetUs: -1500,
+        frameRateVote: 24,
+        frameRateContent: 23.976,
+        frameRateReason: 'twin',
+      })
+    ).toEqual({
+      droppedFrames: 4,
+      totalFrames: 1000,
+      maxConsecutiveDropped: 2,
+      frameProcessingOffsetUs: -1500,
+      frameRateRequest: { rate: 24, content: 23.976, reason: 'twin' },
+    });
+  });
+
+  it('reports no vote before the first one or for an unknown reason', () => {
+    expect(toStats({ frameRateVote: null, frameRateContent: null, frameRateReason: null })).toEqual(
+      {}
+    );
+    expect(frameRateRequest(24, 23.976, 'later')).toBeNull();
+    expect(frameRateRequest(-1, 23.976, 'twin')).toBeNull();
   });
 });

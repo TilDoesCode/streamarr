@@ -690,3 +690,60 @@ describe('StreamyboxEngine subtitle in the load (forced subtitles stay on)', () 
     expect(props().subtitleTrack).toBe(-1);
   });
 });
+
+describe('StreamyboxEngine frame pacing (Info panel, stats overlay)', () => {
+  it('maps the optional stats v2 counters and leaves them out for older players', () => {
+    const { engine, send } = setup();
+    engine.load({ uri: 'http://x/video.mkv', kind: 'progressive' });
+    send({ type: 'stats', decoder: 'hevc', droppedFrames: 3, totalFrames: 900 });
+    expect(engine.getSnapshot().stats).toEqual({
+      decoder: 'hevc',
+      droppedFrames: 3,
+      totalFrames: 900,
+    });
+    send({
+      type: 'stats',
+      droppedFrames: 5,
+      outputDroppedFrames: 4,
+      decoderDroppedFrames: 1,
+      delayedFrames: 7,
+      avSyncMs: -12.5,
+      estimatedFps: 23.976,
+      statsVersion: 2,
+    });
+    expect(engine.getSnapshot().stats).toMatchObject({
+      droppedFrames: 5,
+      outputDroppedFrames: 4,
+      decoderDroppedFrames: 1,
+      delayedFrames: 7,
+      avSyncMs: -12.5,
+      estimatedFps: 23.976,
+    });
+    expect(engine.getSnapshot().stats).not.toHaveProperty('statsVersion');
+  });
+
+  it('keeps the rate the surface asked the display for, also across a reload', () => {
+    const { engine, send } = setup();
+    engine.load({ uri: 'http://x/video.mkv', kind: 'progressive' });
+    send({ type: 'frameRateVote', rate: 24, content: 23.976, reason: 'twin', source: 'player' });
+    expect(engine.getSnapshot().stats.frameRateRequest).toEqual({
+      rate: 24,
+      content: 23.976,
+      reason: 'twin',
+    });
+    // The view reports a vote only when it changes: the same file again keeps it.
+    engine.load({ uri: 'http://x/video.mkv', kind: 'progressive' });
+    expect(engine.getSnapshot().stats.frameRateRequest).toMatchObject({ rate: 24 });
+    send({ type: 'frameRateVote', rate: 0, content: 0, reason: 'none' });
+    expect(engine.getSnapshot().stats.frameRateRequest).toMatchObject({ rate: 0, reason: 'none' });
+  });
+
+  it('ignores a vote report it cannot read', () => {
+    const { engine, events, send } = setup();
+    engine.load({ uri: 'http://x/video.mkv', kind: 'progressive' });
+    const before = events.length;
+    send({ type: 'frameRateVote', rate: 24, content: 23.976, reason: 'guess' });
+    expect(events.length).toBe(before);
+    expect(engine.getSnapshot().stats.frameRateRequest).toBeUndefined();
+  });
+});

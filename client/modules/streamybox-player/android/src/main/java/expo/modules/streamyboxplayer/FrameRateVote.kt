@@ -50,8 +50,17 @@ class FrameRateVote {
     told = rate
   }
 
-  /** The rate to send for [content] (0 = clear the vote) and why, for the log. */
-  data class Choice(val rate: Float, val content: Float, val why: String) {
+  /** The `frameRateVote` event Streamarr's Info panel reads: what the surface was told, for which content, why. */
+  fun report(choice: Choice): Map<String, Any> = mapOf(
+    "type" to "frameRateVote",
+    "rate" to choice.rate.toDouble(),
+    "content" to choice.content.toDouble(),
+    "reason" to choice.code,
+    "source" to source
+  )
+
+  /** The rate to send for [content] (0 = clear the vote), why for the log, and [code] for the Info panel. */
+  data class Choice(val rate: Float, val content: Float, val why: String, val code: String) {
     override fun toString(): String = if (rate > 0f) "$rate for $content content ($why)" else "cleared"
   }
 
@@ -76,14 +85,14 @@ class FrameRateVote {
 
     /** [content] if a mode is a multiple of it, else an NTSC rate's integer twin if a mode is a multiple of that, else [content]. */
     fun choose(content: Float, refreshRates: FloatArray): Choice {
-      if (content <= 0f) return Choice(0f, 0f, "no rate")
-      if (refreshRates.isEmpty()) return Choice(content, content, "display modes unknown")
-      refreshRates.filter { isMultiple(it, content) }.minOrNull()?.let { return Choice(content, content, "${hz(it)} Hz available") }
-      val twin = ntscTwin(content) ?: return Choice(content, content, "no ${hz(content)} mode")
+      if (content <= 0f) return Choice(0f, 0f, "no rate", "none")
+      if (refreshRates.isEmpty()) return Choice(content, content, "display modes unknown", "unknown")
+      refreshRates.filter { isMultiple(it, content) }.minOrNull()?.let { return Choice(content, content, "${hz(it)} Hz available", "multiple") }
+      val twin = ntscTwin(content) ?: return Choice(content, content, "no ${hz(content)} mode", "noMode")
       refreshRates.filter { isMultiple(it, twin) }.minOrNull()?.let {
-        return Choice(twin, content, "no ${hz(content)} mode; ${hz(it)} Hz available")
+        return Choice(twin, content, "no ${hz(content)} mode; ${hz(it)} Hz available", "twin")
       }
-      return Choice(content, content, "no ${hz(content)} or ${hz(twin)} mode")
+      return Choice(content, content, "no ${hz(content)} or ${hz(twin)} mode", "noMode")
     }
 
     private fun hz(rate: Float): String = String.format(Locale.ROOT, "%.3f", rate).trimEnd('0').trimEnd('.')

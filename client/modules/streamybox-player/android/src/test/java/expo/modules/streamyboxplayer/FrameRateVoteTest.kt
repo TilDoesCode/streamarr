@@ -202,4 +202,33 @@ class FrameRateVoteTest {
     /** The RK3576 box at 3840x2160: no 23.976 / 29.97 / 59.94 modes. */
     val BOX = floatArrayOf(24f, 25f, 30f, 50f, 60f)
   }
+
+  @Test
+  fun reasonCodesNameTheChoiceForTheInfoPanel() {
+    val box = floatArrayOf(24f, 25f, 30f, 50f, 60f)
+    assertEquals("twin", FrameRateVote.choose(23.976f, box).code)
+    assertEquals("multiple", FrameRateVote.choose(25f, box).code)
+    assertEquals("noMode", FrameRateVote.choose(23.976f, floatArrayOf(50f)).code)
+    assertEquals("noMode", FrameRateVote.choose(48f, floatArrayOf(60f)).code)
+    assertEquals("unknown", FrameRateVote.choose(23.976f, FloatArray(0)).code)
+    assertEquals("none", FrameRateVote.choose(0f, box).code)
+  }
+
+  @Test
+  fun reportsWhatTheSurfaceWasTold() {
+    val vote = FrameRateVote()
+    vote.load(23.976)
+    val choice = vote.pending(floatArrayOf(24f, 60f))!!
+    val report = vote.report(choice)
+    assertEquals("frameRateVote", report["type"])
+    assertEquals(24.0, report["rate"] as Double, 0.0)
+    assertEquals(23.976, report["content"] as Double, 0.0001)
+    assertEquals("twin", report["reason"])
+    assertEquals("server", report["source"])
+    vote.sent(choice.rate)
+    vote.end()
+    val cleared = vote.report(vote.pending(floatArrayOf(24f, 60f))!!)
+    assertEquals(0.0, cleared["rate"] as Double, 0.0)
+    assertEquals("none", cleared["reason"])
+  }
 }

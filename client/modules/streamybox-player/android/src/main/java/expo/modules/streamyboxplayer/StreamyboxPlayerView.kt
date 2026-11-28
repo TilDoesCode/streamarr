@@ -297,6 +297,7 @@ class StreamyboxPlayerView(context: Context, appContext: AppContext) :
       target.setFrameRate(vote.rate, compatibility, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
       frameRate.sent(vote.rate)
       Log.i(TAG, "frame rate vote $vote (${frameRate.source}, $reason) on ${surfaceWidth}x$surfaceHeight surface")
+      onPlayerEvent(mapOf("json" to JSONObject(frameRate.report(vote)).toString()))
     } catch (error: Exception) {
       Log.w(TAG, "frame rate vote $vote failed ($reason)", error)
     }
