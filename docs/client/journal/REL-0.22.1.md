@@ -31,7 +31,20 @@ Local signed release build of 309c9b93 (versionCode 22001, signer `8faf77c4…` 
 Screenshots: `docs/client/screenshots/REL-0.22.1/`. Dolby Vision (and the 4K BluRay version) stays in the Streamybox
 Player even with "Nativer Player" chosen; that is the existing routing, not a regression.
 
-## Release
+## Release v0.22.1 (2026-11-28)
 
-Tag `v0.22.1` on the merge of `release/0.22.1` into `main`; CI builds the image, plugin, signed APK, GitHub release,
-catalog and Android update manifest. OTA and IPA from this Mac with eas-cli (no `EXPO_TOKEN` secret yet).
+- Before tagging, CI on `main` had been red since 11-08: the production-image gate rejected fixable High advisories in
+  the .NET 8.0.33 runtime (fixed in 8.0.34, a16d1024) and, once that was fixed, in the Go 1.27.3 stdlib of the
+  WireGuard tunnel helper (fixed in 1.27.4, 488c570b). The server test failures there were timing flakes (the two
+  classes pass locally, 138/138 in 34 s). A first `v0.22.1` tag on 05401a77 was cancelled before anything published
+  and moved to 488c570b; CI on main 46187502440 then went fully green.
+- Tag run 46187890262 green: image `ghcr.io/tildoescode/streamarr:0.22.1` (amd64 + arm64), plugin + home bundle,
+  signed APK (versionCode 22001, 135,511,836 bytes, SHA-256 `5225a94e…`, signer `8faf77c4…`, tunnel helper go1.27.4),
+  GitHub release, Jellyfin catalog, Android update manifest.
+- OTA from a clean checkout of the tag with eas-cli 27.2.0 (no `EXPO_TOKEN` secret yet): iOS group 41d9f5ac
+  (runtime `8a48a79b…`), Android group 91ba26d4 (runtime `dc28c194…`). IPA via `scripts/release-ios.mjs`: EAS build
+  6f32607f → `streamarr-ios-0.22.1.ipa` 0.22.1 (7), iOS 16.4+, attached and added to the AltStore source.
+- Release notes EN/DE with APK/IPA details on the GitHub release. Streamybox 1.7.3 pins 0.22.1; the box runs the
+  official CI APK.
+- Follow-ups: add `EXPO_TOKEN` so CI publishes OTA + IPA; the release workflow has no image vulnerability gate (only
+  CI on main has one) — worth adding so a tag cannot ship what main's CI rejects.
