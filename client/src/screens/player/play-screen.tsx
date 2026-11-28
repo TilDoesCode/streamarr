@@ -671,7 +671,15 @@ export function PlayScreen() {
             onNext={playNext}
           />
         ) : null}
-        {statsOverlay && controller && playing && !pip && !failed && !showEndCard ? (
+        {/* A panel shows the same numbers; the overlay would show through its glass. */}
+        {statsOverlay &&
+        controller &&
+        playing &&
+        panel === null &&
+        !picker &&
+        !pip &&
+        !failed &&
+        !showEndCard ? (
           <StatsHud
             engine={controller.engine}
             serverFps={controller.playback?.mediaInfo?.video?.fps}

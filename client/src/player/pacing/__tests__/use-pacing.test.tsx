@@ -60,7 +60,27 @@ describe('usePacing', () => {
     const active = await renderHook(() => usePacing(engine, 25, true));
     expect(listeners.size).toBe(2);
     await active.unmount();
+    expect(listeners.size).toBe(1);
+    jest.advanceTimersByTime(15_000);
     expect(listeners.size).toBe(0);
+  });
+
+  it('keeps the window when the overlay hands over to the panel', async () => {
+    const { engine, stats } = liveEngine();
+    const hud = await renderHook(() => usePacing(engine, null, true));
+    for (let second = 1; second <= 10; second += 1)
+      await act(async () => {
+        jest.setSystemTime(second * 1000);
+        stats(second);
+      });
+    await hud.unmount();
+    const panel = await renderHook(() => usePacing(engine, null, true));
+    await act(async () => {
+      jest.setSystemTime(11_000);
+      stats(11);
+      jest.advanceTimersByTime(1000);
+    });
+    expect(panel.result.current?.recent).toMatchObject({ dropped: 9, seconds: 9 });
   });
 
   it('opts out of the React Compiler, which jest does not run (it would freeze the snapshot read)', () => {

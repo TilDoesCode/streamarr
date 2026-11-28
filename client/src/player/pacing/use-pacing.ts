@@ -11,7 +11,15 @@ import { useDisplayMode } from './use-display-mode';
 /** Re-renders at most this often: the panel and the overlay update about once a second. */
 const MIN_RENDER_MS = 900;
 
-type Feed = { window: DropWindow; users: number; stop: () => void };
+/** A feed nobody reads keeps counting this long: the overlay hands over to the panel without losing the window. */
+const LINGER_MS = 15_000;
+
+type Feed = {
+  window: DropWindow;
+  users: number;
+  stop: () => void;
+  idle?: ReturnType<typeof setTimeout>;
+};
 
 // One window per engine, fed once however many views read it (Info panel and overlay together).
 const feeds = new WeakMap<PlayerEngine, Feed>();
@@ -20,6 +28,7 @@ function attach(engine: PlayerEngine): Feed {
   const existing = feeds.get(engine);
   if (existing) {
     existing.users += 1;
+    clearTimeout(existing.idle);
     return existing;
   }
   const window = new DropWindow();
@@ -36,8 +45,11 @@ function attach(engine: PlayerEngine): Feed {
 function detach(engine: PlayerEngine, feed: Feed): void {
   feed.users -= 1;
   if (feed.users > 0) return;
-  feed.stop();
-  feeds.delete(engine);
+  feed.idle = setTimeout(() => {
+    if (feed.users > 0) return;
+    feed.stop();
+    feeds.delete(engine);
+  }, LINGER_MS);
 }
 
 /** The engine's frame pacing, live while `active`; the display mode follows the OS's change events. */
