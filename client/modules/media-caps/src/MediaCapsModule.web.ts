@@ -204,6 +204,11 @@ class MediaCapsWebModule extends NativeModule {
   async getExitHistoryAsync(_max: number): Promise<ExitRecord[]> {
     return [];
   }
+
+  /** Browsers expose no display mode list (and no way to switch it). */
+  getDisplayMode(): null {
+    return null;
+  }
 }
 
 export default registerWebModule(MediaCapsWebModule, 'MediaCaps');

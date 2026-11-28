@@ -12,6 +12,7 @@ import { colors } from '@/theme';
 import type { EngineHealth } from '../health/types';
 import { effectiveMuted } from '../test-muted';
 import { EngineBase, PropsStore } from './base';
+import { frameRateRequest } from './native-probe';
 import { createPropsSurface } from './props-surface';
 import type {
   EngineEvent,
@@ -20,6 +21,7 @@ import type {
   EngineStats,
   EngineTrack,
   EngineTracks,
+  FrameRateRequest,
   PlayerEngine,
   SurfaceProps,
 } from './types';
@@ -64,7 +66,16 @@ export type StreamyboxEvent =
       droppedFrames?: number;
       totalFrames?: number;
       hwdec?: string;
+      /** Stats v2 (optional; older players omit them). */
+      outputDroppedFrames?: number;
+      decoderDroppedFrames?: number;
+      delayedFrames?: number;
+      avSyncMs?: number;
+      estimatedFps?: number;
+      statsVersion?: number;
     }
+  /** Streamarr's own view: the rate its surface asked the display for (not part of the player contract). */
+  | { type: 'frameRateVote'; rate?: number; content?: number; reason?: string }
   | { type: 'ended' }
   | { type: 'error'; reason?: string; fatal?: boolean; status?: number }
   /** The current text cue while the player shows video straight from the decoder (it draws no text itself then). */
@@ -158,15 +169,28 @@ export function audioOutputStats(audio: RawTrack[] | undefined): EngineStats {
   return {};
 }
 
+const STATS_V2 = [
+  'outputDroppedFrames',
+  'decoderDroppedFrames',
+  'delayedFrames',
+  'avSyncMs',
+  'estimatedFps',
+] as const;
+
 export function mapStreamyboxStats(
   event: Extract<StreamyboxEvent, { type: 'stats' }>
 ): EngineStats {
   const decoder = [event.decoder, event.hwdec && `hwdec=${event.hwdec}`].filter(Boolean).join(' ');
-  return {
+  const stats: EngineStats = {
     ...(decoder ? { decoder } : {}),
     ...(typeof event.droppedFrames === 'number' ? { droppedFrames: event.droppedFrames } : {}),
     ...(typeof event.totalFrames === 'number' ? { totalFrames: event.totalFrames } : {}),
   };
+  for (const key of STATS_V2) {
+    const value = event[key];
+    if (typeof value === 'number' && Number.isFinite(value)) stats[key] = value;
+  }
+  return stats;
 }
 
 /** The picture's display aspect: the player's `aspect`, else width / height; 0 = unknown (the surface fills its area). */
@@ -429,6 +453,8 @@ export class StreamyboxEngine extends EngineBase implements PlayerEngine {
   private bitmapSubtitle = false;
   /** Bumped by every load: an HLS playlist read for an older load is dropped. */
   private loadSeq = 0;
+  /** The surface's vote outlives a load: the view reports it only when it changes. */
+  private request: FrameRateRequest | null = null;
 
   readonly Surface = createPropsSurface(this.props, (props, style, fit) => {
     const Player = StreamyboxPlayerView;
@@ -513,6 +539,12 @@ export class StreamyboxEngine extends EngineBase implements PlayerEngine {
       case 'stats':
         this.statsAt = Date.now();
         return [{ type: 'stats', stats: mapStreamyboxStats(event) }];
+      case 'frameRateVote': {
+        const request = frameRateRequest(event.rate, event.content, event.reason);
+        if (!request) return [];
+        this.request = request;
+        return [{ type: 'stats', stats: { frameRateRequest: request } }];
+      }
       case 'ended':
         this.showCue('');
         return this.endEvents();
@@ -570,6 +602,7 @@ export class StreamyboxEngine extends EngineBase implements PlayerEngine {
 
   load(source: EngineSource): void {
     this.resetForLoad(source);
+    if (this.request) this.emit({ type: 'stats', stats: { frameRateRequest: this.request } });
     const seq = ++this.loadSeq;
     this.ended = false;
     this.spent = false;
