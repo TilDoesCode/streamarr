@@ -5,10 +5,10 @@
     "overview": "Surfaces the Streamarr Core Server's Usenet search results inside Jellyfin and makes them playable through Jellyfin's transcoding pipeline.",
     "owner": "streamarr",
     "category": "General",
-    "version": "0.22.0.0",
+    "version": "0.22.1.0",
     "targetAbi": "10.11.11.0",
     "framework": "net9.0",
     "status": "Active",
     "autoUpdate": false,
-    "changelog": "Offline downloads in the Streamarr app. On phones, tablets and Android TV boxes you can download a movie, an episode or a whole season (as a season pack, \"rest like this one\" matched to the version you picked, or every episode chosen yourself). Only versions that play on that device as they are (natively or with VLC) are offered, versions that do not fit into the free space stay listed with the reason, and downloads resume after network loss, app kills, reboots and SD-card swaps. Without a server the app opens your downloads and plays them; watch progress syncs back later. Administrators get a Downloads permission and limits per viewer, an activity tab with revoke, and downloads never take bandwidth or slots from live streams. Playback: steadier start and resume positions, and with the Streamybox Player the app now asks the display for the film's frame rate, draws subtitles over its picture and offers the built-in player when it stutters. The container now uses .NET 8.0.33 (security fix). The iPhone/iPad and Android TV apps need a reinstall for this release (new native code; the app shows the update). The Jellyfin plugin code is unchanged."
+    "changelog": "Smoother video on Android TV boxes. Films at 23.976 fps now ask the display for 24 Hz when the TV offers 24 Hz but no exact 23.976 mode, instead of staying at 60 Hz where pans judder (3:2 pulldown); on a Streamybox with OS 1.7.3 the display gets the exact 23.976 Hz. The same applies to 29.97 and 59.94 fps, in the Streamybox Player and the built-in player. The player's Info panel has a new Frame pacing section: display mode, the requested frame rate, whether playback is even (or judders, and why), dropped frames overall and in the last 10 seconds, and an optional stats overlay while watching. The server now accepts browser sign-ins behind TLS-terminating proxies such as tailscale serve. The iPhone/iPad and Android TV apps need an update for this release (new native code; the app shows the update). The Jellyfin plugin code is unchanged."
 }
