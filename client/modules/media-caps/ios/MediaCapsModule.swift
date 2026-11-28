@@ -11,6 +11,11 @@ public class MediaCapsModule: Module {
       return AppleCaps.report()
     }.runOnQueue(.main)
 
+    // Apple TV / iPhone: no app-readable display mode list; the player hides the pacing rows.
+    Function("getDisplayMode") { () -> [String: Any]? in
+      return nil
+    }
+
     AsyncFunction("readCodecLogAsync") { (_: Double) -> [[String: Any]] in
       return []
     }
