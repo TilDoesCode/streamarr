@@ -106,7 +106,7 @@
       "requested": "Requested",
       "request": "{rate} Hz for {fps} fps content",
       "reasons": {
-        "multiple": "the display has this mode",
+        "multiple": "a matching mode exists",
         "twin": "no {fps} Hz mode",
         "noMode": "no matching mode",
         "unknown": "display modes unknown"
@@ -150,7 +150,8 @@
         "near": "1 frame every {seconds} s",
         "pulldown": "3:2 pulldown",
         "uneven": "uneven"
-      }
+      },
+      "avValue": "{ms} ms"
     }
   },
   "notice": {

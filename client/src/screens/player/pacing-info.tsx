@@ -139,7 +139,7 @@ export function PacingRows({ pacing, streamybox }: { pacing: Pacing; streamybox:
         <Row label={pt('info.pacing.avSync')} lines={1} testID="player-info-pacing-av">
           <Text style={[value, spec]} numberOfLines={1}>
             {typeof pacing.avSyncMs === 'number'
-              ? `${formatSignedMs(pacing.avSyncMs)} ms`
+              ? pt('info.pacing.avValue', { ms: formatSignedMs(pacing.avSyncMs) })
               : pt('info.unknown')}
           </Text>
         </Row>

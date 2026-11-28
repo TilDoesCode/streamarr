@@ -106,7 +106,7 @@
       "requested": "Angefragt",
       "request": "{rate} Hz für {fps}-fps-Inhalt",
       "reasons": {
-        "multiple": "Modus vorhanden",
+        "multiple": "passender Modus vorhanden",
         "twin": "kein {fps}-Hz-Modus",
         "noMode": "kein passender Modus",
         "unknown": "Anzeigemodi unbekannt"
@@ -150,7 +150,8 @@
         "near": "1 Bild alle {seconds} s",
         "pulldown": "3:2-Pulldown",
         "uneven": "ungleichmäßig"
-      }
+      },
+      "avValue": "{ms} ms"
     }
   },
   "notice": {
