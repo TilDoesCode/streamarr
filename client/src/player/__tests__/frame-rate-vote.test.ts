@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { FRAME_RATE_REASONS } from '../engines/types';
+
 const CLIENT = join(__dirname, '..', '..', '..');
 const EXO_PLAYER = 'patches/expo-video+57.0.5.patch';
 const STREAMYBOX =
@@ -49,9 +51,28 @@ describe('display frame-rate vote', () => {
 
   it('votes the mode-aware rate in both players', () => {
     expect(kotlin(EXO_PLAYER)).toMatch(
-      /val \(vote, why\) = modeFrameRate\(content\)\s+surface\.setFrameRate\(vote,/
+      /val \(vote, why, code\) = modeFrameRate\(content\)\s+surface\.setFrameRate\(vote,/
     );
     const view = kotlin(STREAMYBOX.replace('FrameRateVote.kt', 'StreamyboxPlayerView.kt'));
     expect(view).toMatch(/frameRate\.pending\(refreshRates\(\)\)/);
+  });
+
+  it('names the choice with the same reason codes in both players, as the Info panel reads them', () => {
+    const codes = (source: string) =>
+      new Set(
+        [...source.matchAll(/, "(multiple|twin|noMode|unknown|none)"\)/g)].map((match) => match[1])
+      );
+    const exoPlayer = codes(kotlin(EXO_PLAYER));
+    const streamybox = codes(kotlin(STREAMYBOX));
+    // Only the Streamybox view clears its vote (`none`); ExoPlayer never sends 0.
+    streamybox.delete('none');
+    expect(streamybox).toEqual(exoPlayer);
+    expect(exoPlayer).toEqual(new Set(FRAME_RATE_REASONS.filter((code) => code !== 'none')));
+  });
+
+  it('judges an even cadence with the threshold SurfaceFlinger matches modes with', () => {
+    const cadence = readFileSync(join(CLIENT, 'src/player/pacing/cadence.ts'), 'utf8');
+    expect(cadence).toMatch(/EXACT_MULTIPLE = 0\.0009;/);
+    expect(modeRule(STREAMYBOX).multiple).toContain('<= 0.0009f');
   });
 });

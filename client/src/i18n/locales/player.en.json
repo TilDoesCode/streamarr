@@ -97,7 +97,61 @@
     "underruns": "{count, plural, one {# dropout} other {# dropouts}}",
     "resyncs": "{count, plural, one {# resync} other {# resyncs}}",
     "better": "{version} plays on this device without conversion.",
-    "switch": "Switch version"
+    "switch": "Switch version",
+    "pacing": {
+      "title": "Frame pacing",
+      "display": "Display",
+      "displayMode": "{width} × {height} · {hz} Hz",
+      "offers": "Offers {rates} Hz",
+      "requested": "Requested",
+      "request": "{rate} Hz for {fps} fps content",
+      "reasons": {
+        "multiple": "the display has this mode",
+        "twin": "no {fps} Hz mode",
+        "noMode": "no matching mode",
+        "unknown": "display modes unknown"
+      },
+      "noRequest": "None",
+      "noVote": "None: this player can't ask the display for a rate",
+      "cadence": "Smoothness",
+      "verdict": {
+        "exact": "Even",
+        "near": "Nearly even",
+        "pulldown": "Judder (3:2 pulldown)",
+        "uneven": "Uneven: motion judders"
+      },
+      "explain": {
+        "exact": "Every frame shows equally long: {hz} Hz = {n} × {fps} fps",
+        "repeat": "One frame repeats every {seconds} s: {fps} fps at {hz} Hz",
+        "skip": "One frame is skipped every {seconds} s: {fps} fps at {hz} Hz",
+        "pulldown": "Frames alternate between 2 and 3 refreshes, so pans stutter: {fps} fps at {hz} Hz",
+        "uneven": "Frames show for different lengths, so motion stutters: {fps} fps at {hz} Hz"
+      },
+      "pending": "Waiting for the frame rate",
+      "frames": "Frames",
+      "dropped": "{total} dropped · {recent} in the last {seconds} s",
+      "droppedTotal": "{total} dropped",
+      "split": "Decoder {decoder} · output {output} · late {delayed}",
+      "maxRun": "At most {count} in a row",
+      "offset": "frames ready {ms} ms early",
+      "offsetLate": "frames ready {ms} ms late",
+      "avSync": "A/V offset",
+      "note": "Dropped-frame counters only see the decoder and the output; judder from the display's refresh rate shows up under Smoothness.",
+      "overlay": "Stats overlay",
+      "overlayHint": "Keeps these numbers in a corner while you watch.",
+      "on": "On",
+      "off": "Off",
+      "hudDrops": "Dropped {total} · {recent} in {seconds} s",
+      "hudDropsTotal": "Dropped {total}",
+      "hudAv": "A/V {ms} ms",
+      "hudLate": "late {count}",
+      "short": {
+        "exact": "even",
+        "near": "1 frame every {seconds} s",
+        "pulldown": "3:2 pulldown",
+        "uneven": "uneven"
+      }
+    }
   },
   "notice": {
     "stepDown": "Switched to another way to play to keep it going.",
