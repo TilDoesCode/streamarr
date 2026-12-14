@@ -73,8 +73,10 @@ public sealed class DiagnosticsEndpointTests(DiagnosticsFactory factory) : IClas
         var raw = await response.Content.ReadAsStringAsync();
         var report = JsonSerializer.Deserialize<DiagnosticsResponse>(raw, Json)!;
 
+        // The build's commit hash can contain any digit run, e.g. "481".
+        var scanned = raw.Replace(report.Server.Version, "", StringComparison.Ordinal);
         foreach (var secret in new[] { "Good Indexer", "Wrong Key", "ok.example", "auth.example", "Main Provider", "Wrong Password", "127.0.0.1", "481", "idx-secret", "Incorrect user", "priority" })
-            Assert.DoesNotContain(secret, raw, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(secret, scanned, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(["Provider 1", "Provider 2"], report.Components.Where(c => c.Kind == "provider").Select(c => c.Name));
         Assert.Equal(["Indexer 1", "Indexer 2"], report.Components.Where(c => c.Kind == "indexer").Select(c => c.Name));
         Assert.All(report.Components, c =>
