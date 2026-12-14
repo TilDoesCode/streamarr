@@ -405,7 +405,7 @@ public sealed class ViewerVersionRankingTests(ViewerCatalogFactory factory) : IC
     [Fact]
     public async Task CachedOnly_OnAMiss_AnswersEmptyWithCacheMiss_WithoutSearching_AndOnAHit_TheRankedList()
     {
-        factory.Clock.Advance(TimeSpan.FromSeconds(601));
+        factory.Clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
         using var viewer = await ViewerAsync("cached");
         var searches = factory.Newznab.Searches;
 

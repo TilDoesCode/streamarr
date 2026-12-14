@@ -345,7 +345,7 @@ public sealed partial class ViewerCatalogService(
         int? measuredBandwidthKbps = null)
         => await VersionsAsync(viewer, key, refresh, cachedOnly, device,
             caps is null ? null : new PlayContext(caps, preferences ?? PlaybackPreferences.Default, await media.ServerAsync(ct)), audioLanguages, ct,
-            Legs(measuredBandwidthKbps));
+            Legs(measuredBandwidthKbps), allowEarly: !refresh);
 
     /// <summary>The measured legs for bitrate checks: the device's own measurement (sent by the client) and the server's recent Usenet test.</summary>
     public BandwidthLegs Legs(int? deviceKbps)
@@ -353,9 +353,9 @@ public sealed partial class ViewerCatalogService(
 
     private async Task<CatalogVersionsResponse> VersionsAsync(
         ViewerEntity viewer, WorkKey key, bool refresh, bool cachedOnly, DeviceHints? device, PlayContext? play,
-        IReadOnlyList<string>? audioLanguages, CancellationToken ct, BandwidthLegs? legs = null)
+        IReadOnlyList<string>? audioLanguages, CancellationToken ct, BandwidthLegs? legs = null, bool allowEarly = false)
     {
-        if (await WorkReleasesAsync(viewer, key, refresh, cachedOnly, ct, allowEarly: !refresh) is not { } work)
+        if (await WorkReleasesAsync(viewer, key, refresh, cachedOnly, ct, allowEarly) is not { } work)
             return CacheMiss(key);
         var lastPlayed = await LastPlayedAsync(viewer, key, work.Releases.Releases, ct);
         var versions = MapVersions(viewer, key, work.Releases, work.Runtime, work.PackEpisodes, device, play, audioLanguages, lastPlayed, legs).Versions;
@@ -489,10 +489,10 @@ public sealed partial class ViewerCatalogService(
             {
                 case { Kind: WorkKind.Movie, TmdbId: { } movieId }:
                     runtime = (await _tmdb.GetMovieAsync(movieId, ct))?.RuntimeMinutes;
-                    releases = versionCache.TryPeek<MovieVersions>(MovieKey(movieId)) is { } movie ? MovieList(movie) : null;
+                    releases = versionCache.TryPeekLookup<MovieVersions>(MovieKey(movieId))?.Value is { } movie ? MovieList(movie) : null;
                     break;
                 case { Kind: WorkKind.Episode, TmdbId: { } seriesId, Season: { } season, Episode: { } episode }:
-                    if (versionCache.TryPeek<SeasonVersions>(SeasonKey(seriesId, season)) is { } cached)
+                    if (versionCache.TryPeekLookup<SeasonVersions>(SeasonKey(seriesId, season))?.Value is { } cached)
                     {
                         releases = cached.Episodes.ContainsKey(episode) ? EpisodeList(cached, episode) : null;
                         runtime = cached.RuntimeMinutes.GetValueOrDefault(episode);
