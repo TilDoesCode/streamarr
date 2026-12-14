@@ -284,6 +284,30 @@ export type VersionChipsProps = {
   local?: Pick<LocalPlayTarget, 'download'> | null;
 };
 
+/** The chip block's fixed height with a muted note instead of chips (an episode that has not aired yet). */
+export function ChipsNote({ text, testID }: { text: string; testID?: string }) {
+  const { s, font } = useShell();
+  return (
+    <View
+      testID={testID}
+      style={{
+        height: s(CHIPS.top + CHIPS.row + CHIPS.gap + CHIPS.reason),
+        paddingTop: s(CHIPS.top),
+      }}>
+      <Text
+        numberOfLines={1}
+        style={{
+          fontFamily: fonts.bodySemiBold,
+          fontSize: font(22, MIN_TEXT.caption),
+          lineHeight: s(CHIPS.row),
+          color: colors.foreground.muted,
+        }}>
+        {text}
+      </Text>
+    </View>
+  );
+}
+
 /** D2b chip row: the version and playback method the main button starts, in a fixed-height block. */
 export function VersionChips({
   target,
