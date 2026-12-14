@@ -10,6 +10,7 @@ import {
   useSeasonWithVersions,
   useSeriesDetail,
   useSeriesFocus,
+  useVersions,
   useWatchRefreshOnFocus,
   type Episode,
   type SeriesDetail,
@@ -59,6 +60,8 @@ import {
 import { colors, fonts } from '@/theme';
 
 import { seriesFacts, useAboutSheet } from './about-sheet';
+import { episodeWorkId } from '@/lib/work-id';
+
 import { DetailError, routeNumber } from './detail-parts';
 import { LargeDetail, StageInfo, useStageGutters } from './large-detail';
 import { SERIES_INFO_MAX_CUT, seriesInfoPlan } from './stage-info-fit';
@@ -120,7 +123,8 @@ export function SeriesStage() {
   };
   // Derived from the series alone (no wait for continue watching), so the stage never jumps.
   const selection = picked ?? (data ? initialSelection(data, deepLink, next) : undefined);
-  const season = useSeasonWithVersions(data ? tmdbId : undefined, selection?.season);
+  const requested = selection ?? deepLink;
+  const season = useSeasonWithVersions(tmdbId, requested.season);
   const episodes =
     selection && season.data?.seasonNumber === selection.season
       ? (season.data.episodes ?? [])
@@ -133,6 +137,8 @@ export function SeriesStage() {
     setLast({ season: selection.season, episode: resolved });
   const shown = resolved && selection ? { season: selection.season, episode: resolved } : last;
   const episode = shown?.episode;
+  const earlyWorkId = episodeWorkId(tmdbId, requested.season, requested.episode);
+  useVersions(earlyWorkId, earlyWorkId !== episode?.workId);
   const target = usePlayTarget(episode?.workId, episode?.watch);
   const local = useLocalDownload(episode?.workId);
   const downloadsHere = !!useDownloadsUi();

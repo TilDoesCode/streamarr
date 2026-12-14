@@ -181,7 +181,11 @@ export function VersionSummary({
     );
   }
 
-  return <View testID="versions-section">{body}</View>;
+  return (
+    <View testID="versions-section" style={{ minHeight: design.px(104) }}>
+      {body}
+    </View>
+  );
 }
 
 const RADIUS = 20;

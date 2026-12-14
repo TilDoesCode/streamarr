@@ -17,7 +17,11 @@ import { useTranslation } from 'react-i18next';
 import { useActiveAccount, useActiveServerUrl } from '@/accounts/accounts-provider';
 import { unwrap } from '@/api/client';
 import type { components } from '@/api/schema';
-import { isFreshBandwidth, useDeviceBandwidth } from '@/diagnostics/device-bandwidth';
+import {
+  deviceBandwidthKbps,
+  isFreshBandwidth,
+  useDeviceBandwidth,
+} from '@/diagnostics/device-bandwidth';
 import { rememberedAudioLanguage } from '@/player/audio-preference';
 import { preferredEngine, subscribeCapabilityOverrides } from '@/player/capability-overrides';
 import { loadDeviceCaps, useDeviceProfile, versionHints } from '@/player/device-profile';
@@ -48,6 +52,7 @@ export type NextEpisode = components['schemas']['CatalogNextEpisodeDto'];
 export type WatchState = components['schemas']['WatchStateResponse'];
 export type NextUpItem = components['schemas']['NextUpItemResponse'];
 export type Version = components['schemas']['VersionDto'];
+type VersionsResponse = components['schemas']['CatalogVersionsResponse'];
 export type SearchType = 'any' | 'movie' | 'tv';
 export type Genre = components['schemas']['CatalogGenreDto'];
 /** Movies/Series page: TMDB discover by genre and sort, paged on `hasMore`. */
@@ -183,6 +188,7 @@ type DetailClient = ReturnType<typeof useActiveAccount>['client'];
 export type DetailQueryContext = {
   accountId: string;
   client: DetailClient;
+  serverUrl: string;
   language: string;
   t: TFunction;
 };
@@ -192,7 +198,7 @@ export function useDetailQueryContext(): DetailQueryContext {
   const { account, client } = useActiveAccount();
   const language = useMetadataLanguage();
   const { t } = useTranslation();
-  return { accountId: account.id, client, language, t };
+  return { accountId: account.id, client, serverUrl: account.serverUrl, language, t };
 }
 
 /** Movie detail query (shared by the screen, the hero and prefetching). */
@@ -358,17 +364,13 @@ export function useMeasuredBandwidthKbps(): number | undefined {
     : undefined;
 }
 
-/** Ranked versions with the predicted method for this device (once its profile is known). */
-function useVersionsOptions() {
-  const { account, client } = useActiveAccount();
-  const measuredBandwidthKbps = useMeasuredBandwidthKbps();
-  const language = useMetadataLanguage();
-  const audioLanguages = useAudioLanguages();
-  const engine = usePreferredEngine();
-  const profile = useDeviceProfile();
-  // A failed capability probe still lists the versions, just without predictions.
-  const ready = profile.data !== undefined || profile.isError;
-  const options = (
+function versionsOptions(
+  { accountId, client, language }: Pick<DetailQueryContext, 'accountId' | 'client' | 'language'>,
+  audioLanguages: string,
+  engine: 'native' | 'vlc' | undefined,
+  measuredBandwidthKbps: number | undefined
+) {
+  return (
     workId: string | null | undefined,
     device: DeviceProfile | undefined,
     cachedOnly = false
@@ -376,7 +378,7 @@ function useVersionsOptions() {
     const hints = device ? versionHints(device) : undefined;
     return {
       queryKey: accountKey(
-        account.id,
+        accountId,
         'catalog',
         'versions',
         workId,
@@ -403,40 +405,119 @@ function useVersionsOptions() {
             signal,
           })
         ),
-      staleTime: 5 * 60_000,
+      staleTime: (query: { state: { data?: VersionsResponse } }) =>
+        versionsNeedRefresh(query.state.data) ? 5_000 : 5 * 60_000,
     };
   };
-  return { options, ready, device: profile.data };
 }
+
+function useVersionsOptions() {
+  const { account, client } = useActiveAccount();
+  const measuredBandwidthKbps = useMeasuredBandwidthKbps();
+  const language = useMetadataLanguage();
+  const audioLanguages = useAudioLanguages();
+  const engine = usePreferredEngine();
+  const profile = useDeviceProfile();
+  return {
+    options: versionsOptions(
+      { accountId: account.id, client, language },
+      audioLanguages,
+      engine,
+      measuredBandwidthKbps
+    ),
+    ready: profile.data !== undefined || profile.isError,
+    device: profile.data,
+  };
+}
+
+function versionsNeedRefresh(data: VersionsResponse | undefined) {
+  return !!(data?.incomplete || data?.stale);
+}
+
+const followedUp = new WeakMap<object, number>();
 
 export function useVersions(workId: string | null | undefined, enabled = true) {
-  const { options, ready, device } = useVersionsOptions();
-  return useQuery({ ...options(workId, device), enabled: enabled && !!workId && ready });
-}
-
-/**
- * Versions for a screen that must not wait for an indexer search (the home hero): the loaded list,
- * else the server's cached one; undefined while neither is known. A cached answer also fills the
- * full list, so the detail page opens with it.
- */
-export function useCachedVersions(workId: string | null | undefined): Version[] | undefined {
   const queryClient = useQueryClient();
   const { options, ready, device } = useVersionsOptions();
+  const active = enabled && !!workId;
+  const basic = useQuery({ ...options(workId, undefined), enabled: active && !ready });
+  const fullOptions = options(workId, device);
+  const full = useQuery({ ...fullOptions, enabled: active && ready });
+  const result = ready ? full : basic;
+  const query = queryClient.getQueryCache().find({ queryKey: fullOptions.queryKey, exact: true });
+  const count = query?.state.dataUpdateCount;
+  const { data, isFetching, refetch } = result;
+
+  useEffect(() => {
+    if (!active || !query || count === undefined || isFetching || !versionsNeedRefresh(data))
+      return;
+    if (followedUp.get(query) === count) return;
+    const delay = Math.max(1, data?.retryAfterSeconds ?? 5) * 1000;
+    const timer = setTimeout(() => {
+      if (query.state.dataUpdateCount !== count || followedUp.get(query) === count) return;
+      followedUp.set(query, count);
+      void refetch({ cancelRefetch: false }).finally(() =>
+        followedUp.set(query, query.state.dataUpdateCount)
+      );
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [active, query, count, data, isFetching, refetch]);
+
+  return result.data === undefined && basic.data !== undefined
+    ? { ...result, data: basic.data }
+    : result;
+}
+
+function cachedVersionsOptions(
+  queryClient: QueryClient,
+  options: ReturnType<typeof versionsOptions>,
+  workId: string | null | undefined,
+  device: DeviceProfile | undefined
+) {
   const full = options(workId, device);
   const peek = options(workId, device, true);
-  const loaded = useQuery({ ...full, enabled: false });
-  const cached = useQuery({
+  return {
     ...peek,
     queryFn: async (context: { signal: AbortSignal }) => {
       const response = await peek.queryFn(context);
       if (!response.cacheMiss && !queryClient.getQueryData(full.queryKey))
-        queryClient.setQueryData(full.queryKey, response);
+        queryClient.setQueryData(full.queryKey, response, {
+          updatedAt: versionsNeedRefresh(response) ? 0 : undefined,
+        });
       return response;
     },
-    enabled: !!workId && ready && !loaded.data,
     staleTime: 60_000,
+  };
+}
+
+/** A title card can seed the full query with a cached result without waiting for indexers. */
+export function usePrefetchCachedVersions(context: DetailQueryContext) {
+  const queryClient = useQueryClient();
+  return (workId: string) => {
+    const device = queryClient.getQueryData<DeviceProfile>(['device', 'profile']);
+    const options = versionsOptions(
+      context,
+      rankingLanguage(rememberedAudioLanguage(context.accountId)) ?? context.language,
+      preferredEngine()?.engine,
+      context.serverUrl ? deviceBandwidthKbps(context.serverUrl) : undefined
+    );
+    const full = options(workId, device);
+    if (queryClient.getQueryData(full.queryKey)) return Promise.resolve();
+    return queryClient.prefetchQuery(cachedVersionsOptions(queryClient, options, workId, device));
+  };
+}
+
+/** The home hero reads an existing list or asks for a cache-only response. */
+export function useCachedVersions(workId: string | null | undefined): Version[] | undefined {
+  const queryClient = useQueryClient();
+  const { options, device } = useVersionsOptions();
+  const loaded = useQuery({ ...options(workId, device), enabled: false });
+  const basic = useQuery({ ...options(workId, undefined), enabled: false });
+  const cached = useQuery({
+    ...cachedVersionsOptions(queryClient, options, workId, device),
+    enabled: !!workId && !loaded.data,
   });
-  const list = loaded.data ?? (cached.data?.cacheMiss ? undefined : cached.data);
+  const list = loaded.data ?? basic.data ?? (cached.data?.cacheMiss ? undefined : cached.data);
   return list?.versions ?? undefined;
 }
 

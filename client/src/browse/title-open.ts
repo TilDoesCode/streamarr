@@ -5,16 +5,18 @@ import { useEffect, useState } from 'react';
 import { useActiveAccount } from '@/accounts/accounts-provider';
 import type { ArtworkSizes } from '@/lib/artwork';
 import { accountKey } from '@/query/keys';
+import { episodeWorkId, movieWorkId } from '@/lib/work-id';
 
 import {
   movieDetailQuery,
   seasonDetailQuery,
   seriesDetailQuery,
   useDetailQueryContext,
+  usePrefetchCachedVersions,
   type CatalogItem,
   type DetailQueryContext,
 } from './queries';
-import { createDebouncer, initialSelection } from './series-selection';
+import { createDebouncer, initialSelection, selectedEpisode } from './series-selection';
 
 /** A title a card or the hero leads to; a series may name the episode its page opens on. */
 export type TitleTarget = {
@@ -107,36 +109,53 @@ export function useTitlePreview(
 export async function prefetchTitle(
   queryClient: QueryClient,
   context: DetailQueryContext,
-  target: TitleTarget
+  target: TitleTarget,
+  versions?: (workId: string) => Promise<void>
 ): Promise<void> {
-  // Fresh cache entries (the client's default stale time) are not fetched again.
+  const peek = (workId: string | null | undefined) => (workId ? versions?.(workId) : undefined);
   if (target.kind === 'movie') {
-    await queryClient.prefetchQuery(movieDetailQuery(context, target.tmdbId));
+    await Promise.all([
+      queryClient.prefetchQuery(movieDetailQuery(context, target.tmdbId)),
+      peek(movieWorkId(target.tmdbId)),
+    ]);
     return;
   }
-  const season = (number: number) =>
-    queryClient.prefetchQuery(seasonDetailQuery(context, target.tmdbId, number));
-  // A deep-linked season loads alongside the series instead of after it.
-  const early = target.season !== undefined ? season(target.season) : undefined;
+  const season = (number: number) => seasonDetailQuery(context, target.tmdbId, number);
+  const earlySeason =
+    target.season !== undefined ? queryClient.prefetchQuery(season(target.season)) : undefined;
+  const earlyId = episodeWorkId(target.tmdbId, target.season, target.episode);
+  const earlyVersions = peek(earlyId);
   const series = seriesDetailQuery(context, target.tmdbId);
   await queryClient.prefetchQuery(series);
   const data = queryClient.getQueryData(series.queryKey);
   const selection = data
     ? initialSelection(data, { season: target.season, episode: target.episode })
     : undefined;
-  if (selection && selection.season !== target.season) await season(selection.season);
-  await early;
+  if (selection) {
+    const selectedSeason = season(selection.season);
+    const seasonData =
+      selection.season === target.season ? earlySeason : queryClient.prefetchQuery(selectedSeason);
+    const workId = episodeWorkId(target.tmdbId, selection.season, selection.episode);
+    if (workId && workId !== earlyId) await peek(workId);
+    await seasonData;
+    if (!workId) {
+      const episodes = queryClient.getQueryData(selectedSeason.queryKey)?.episodes ?? [];
+      await peek(selectedEpisode(episodes, selection, data?.watch.nextEpisode?.workId)?.workId);
+    }
+  }
+  await Promise.all([earlySeason, earlyVersions]);
 }
 
 /** Prefetch on focus: `schedule` after the focus rested (debounced), `cancel` on blur; cancelled on unmount. */
 export function usePrefetchTitle() {
   const queryClient = useQueryClient();
   const context = useDetailQueryContext();
+  const versions = usePrefetchCachedVersions(context);
   const [debouncer] = useState(() => createDebouncer(PREFETCH_DELAY_MS));
   useEffect(() => () => debouncer.cancel(), [debouncer]);
   return {
     schedule: (target: TitleTarget) =>
-      debouncer.schedule(() => void prefetchTitle(queryClient, context, target)),
+      debouncer.schedule(() => void prefetchTitle(queryClient, context, target, versions)),
     cancel: debouncer.cancel,
   };
 }
@@ -149,9 +168,10 @@ export function useOpenTitle() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const context = useDetailQueryContext();
+  const versions = usePrefetchCachedVersions(context);
   return (target: TitleTarget, preview?: TitlePreview) => {
     if (preview) seedTitlePreview(queryClient, context.accountId, target, preview);
-    void prefetchTitle(queryClient, context, target);
+    void prefetchTitle(queryClient, context, target, versions);
     router.push(titleTargetHref(target));
   };
 }

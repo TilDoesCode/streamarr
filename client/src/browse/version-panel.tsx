@@ -15,6 +15,7 @@ import {
 import { Focusable, FocusLift, useFocusState } from '@/components/focus';
 import { AudioLines, Gauge } from '@/components/icons';
 import { methodTone, SignalBars, SPEC_TONES, versionSignal } from '@/components/spec';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { useFormat } from '@/i18n/format';
 import { MIN_TEXT } from '@/shell/shell-metrics';
@@ -392,6 +393,27 @@ export function LanguagePill({
         }}>
         {label}
       </Text>
+    </View>
+  );
+}
+
+export function VersionCardSkeleton() {
+  const { s, font } = useShell();
+  return (
+    <View
+      testID="versions-loading"
+      style={{
+        gap: s(6),
+        paddingHorizontal: s(20),
+        paddingVertical: s(14),
+        borderWidth: 1,
+        borderColor: colors.glass.border,
+        borderRadius: s(22),
+      }}>
+      <Skeleton width="60%" height={font(32, 20)} radius={s(6)} />
+      <Skeleton width="80%" height={font(24, 18)} radius={s(6)} />
+      <Skeleton width="45%" height={font(22, 16) + s(2)} radius={s(6)} />
+      <Skeleton width="70%" height={font(18, 15)} radius={s(6)} />
     </View>
   );
 }

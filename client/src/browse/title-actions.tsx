@@ -236,8 +236,6 @@ export function TitleActions({
   // A finished download plays without the server's versions (also when it lists none any more).
   const local = useLocalDownload(workId);
   const noVersions = target.state === 'none' && !local;
-  // Versions shows once they arrived: a button that vanishes on "No versions yet" would drop TV focus.
-  const loading = !!workId && target.state === 'loading';
   const resume = resumeSeconds(watch);
   // The version the chip row (large) or the version card (phone) names.
   const releaseId = target.state === 'ready' && !local ? target.releaseId : undefined;
@@ -324,7 +322,7 @@ export function TitleActions({
             onPress={() => play({ workId, title, releaseId, startSeconds: 0 })}
           />
         ) : null}
-        {onVersions && !noVersions && !loading ? (
+        {onVersions && workId ? (
           <GlassButton
             testID={`${testIDPrefix}-versions`}
             icon={Layers}

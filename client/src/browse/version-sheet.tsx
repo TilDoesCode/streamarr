@@ -21,7 +21,7 @@ import { useActiveServerUrl } from '@/accounts/accounts-provider';
 import { useDeviceBandwidth } from '@/diagnostics/device-bandwidth';
 import { Button } from '@/components/ui/button';
 import { sheetSpecs, type SheetSpecs } from '@/browse/version-format';
-import { entryIndex, VersionPanelCard } from '@/browse/version-panel';
+import { entryIndex, VersionCardSkeleton, VersionPanelCard } from '@/browse/version-panel';
 import {
   FocusGuide,
   ItemSnapContext,
@@ -34,7 +34,6 @@ import { EmptyState } from '@/components/states/empty-state';
 import { ErrorState } from '@/components/states/error-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { OverlayScrim } from '@/components/ui/overlay-scrim';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { usePlay } from '@/browse/title-actions';
 import { isLocalVersion, withLocalFirst } from '@/browse/local-version';
@@ -126,12 +125,7 @@ export function useVersionSheetParts({
         onAction={() => void versions.refetch()}
       />
     );
-  else if (!loaded)
-    body = [0, 1, 2].map((index) => (
-      <View key={index} testID="versions-loading">
-        <Skeleton height={s(124)} radius={s(22)} />
-      </View>
-    ));
+  else if (!loaded) body = [0, 1, 2].map((index) => <VersionCardSkeleton key={index} />);
   else if (!list.length)
     body = (
       <EmptyState
@@ -198,11 +192,13 @@ export function useVersionSheetParts({
           />
         )}
       </View>
-      <Text tone="muted" numberOfLines={2} style={{ fontSize: s(20), lineHeight: s(28) }}>
+      <Text tone="muted" numberOfLines={1} style={{ fontSize: s(20), lineHeight: s(28) }}>
         {versions.data
-          ? versions.data.incomplete
-            ? t('versions.incomplete', { title })
-            : t(subtitleKey, { title })
+          ? versions.data.stale
+            ? t('versions.stale', { title })
+            : versions.data.incomplete
+              ? t('versions.incomplete', { title })
+              : t(subtitleKey, { title })
           : title}
       </Text>
       {specs ? <VersionSpecs specs={specs} size={s} /> : null}
