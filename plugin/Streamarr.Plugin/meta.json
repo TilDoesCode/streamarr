@@ -5,10 +5,10 @@
     "overview": "Surfaces the Streamarr Core Server's Usenet search results inside Jellyfin and makes them playable through Jellyfin's transcoding pipeline.",
     "owner": "streamarr",
     "category": "General",
-    "version": "0.22.1.0",
+    "version": "0.23.0.0",
     "targetAbi": "10.11.11.0",
     "framework": "net9.0",
     "status": "Active",
     "autoUpdate": false,
-    "changelog": "Smoother video on Android TV boxes. Films at 23.976 fps now ask the display for 24 Hz when the TV offers 24 Hz but no exact 23.976 mode, instead of staying at 60 Hz where pans judder (3:2 pulldown); on a Streamybox with OS 1.7.3 the display gets the exact 23.976 Hz. The same applies to 29.97 and 59.94 fps, in the Streamybox Player and the built-in player. The player's Info panel has a new Frame pacing section: display mode, the requested frame rate, whether playback is even (or judders, and why), dropped frames overall and in the last 10 seconds, and an optional stats overlay while watching. The server now accepts browser sign-ins behind TLS-terminating proxies such as tailscale serve. The container now uses .NET 8.0.34, and the VPN tunnel helper Go 1.27.4 (security fixes). The iPhone/iPad and Android TV apps need an update for this release (new native code; the app shows the update). The Jellyfin plugin code is unchanged."
+    "changelog": "Faster version lists: the server fetches an indexer's result pages in parallel with a short burst instead of one page per second, shows the best results after at most 3 seconds and serves known lists immediately while refreshing them in the background. Usenet providers can carry their advertised retention; releases older than the longest retention of all enabled providers get a red \"Beyond retention\" chip in the app and the web UI. The app's settings are an overview with Account, Playback, Downloads, App and About pages; switching episodes no longer moves the layout; the playback start error always fits the screen with a Details toggle; the player hides the status bar and home indicator on iPhone/iPad and the navigation bar on Android phones. On a Streamybox with OS 1.7.5 every Streamybox profile gets its own Streamarr accounts, progress, downloads and settings. The iPhone/iPad and Android TV apps need an update for this release (new native code; the app shows the update). The Jellyfin plugin code is unchanged."
 }
