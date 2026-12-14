@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { describeError } from '@/api/error-text';
 import type { ErrorParams } from '@/api/errors';
 
-import { EmptyState } from '@/components/states/empty-state';
+import { ActionRow, EmptyState } from '@/components/states/empty-state';
 import { Button } from '@/components/ui/button';
 import { colors } from '@/theme';
 
@@ -76,18 +76,52 @@ export function ErrorState({
       message={message ?? text.message}
       detail={t('errors.codeLabel', { code })}
       actions={
-        onAction && actions.length
-          ? actions.map((action, index) => (
-              <Button
-                key={action}
-                label={t(`errors.actions.${action}`)}
-                variant={index === 0 ? 'primary' : 'secondary'}
-                hasTVPreferredFocus={autoFocus && index === 0}
-                onPress={() => onAction(action)}
-              />
-            ))
-          : undefined
+        onAction && actions.length ? (
+          <ErrorButtons actions={actions} onAction={onAction} autoFocus={autoFocus} />
+        ) : undefined
       }
     />
+  );
+}
+
+/** An error's actions as buttons: the first is primary and takes TV focus with `autoFocus`. */
+function ErrorButtons({
+  actions,
+  onAction,
+  autoFocus,
+}: {
+  actions: readonly ErrorAction[];
+  onAction: (action: ErrorAction) => void;
+  autoFocus: boolean;
+}) {
+  const { t } = useTranslation();
+  return actions.map((action, index) => (
+    <Button
+      key={action}
+      testID={`error-action-${action}`}
+      label={t(`errors.actions.${action}`)}
+      variant={index === 0 ? 'primary' : 'secondary'}
+      hasTVPreferredFocus={autoFocus && index === 0}
+      onPress={() => onAction(action)}
+    />
+  ));
+}
+
+/** The actions of an ErrorState on their own row, e.g. pinned under a scrolling card. */
+export function ErrorActions({
+  actions,
+  onAction,
+  autoFocus = false,
+  testID,
+}: {
+  actions: readonly ErrorAction[];
+  onAction: (action: ErrorAction) => void;
+  autoFocus?: boolean;
+  testID?: string;
+}) {
+  return (
+    <ActionRow testID={testID}>
+      <ErrorButtons actions={actions} onAction={onAction} autoFocus={autoFocus} />
+    </ActionRow>
   );
 }

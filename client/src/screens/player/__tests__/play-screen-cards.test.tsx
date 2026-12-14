@@ -238,13 +238,19 @@ describe('PlayScreen cards, stepper and notices (verify V1 WEAK rows)', () => {
     }
   );
 
-  row('E01', 'a failed start keeps the stepper on the card without the explanation', async () => {
-    const c = await open();
-    await change(c, { states: ['queued', 'resolving'], ...failed() });
-    expect(screen.getByTestId('play-error-card')).toBeOnTheScreen();
-    expect(screen.getByTestId('play-stepper')).toBeOnTheScreen();
-    expect(screen.queryByTestId('play-step-explain')).toBeNull();
-  });
+  row(
+    'E01',
+    'a failed start keeps its stepper under Details, without the explanation (PLAYERUX)',
+    async () => {
+      const c = await open();
+      await change(c, { states: ['queued', 'resolving'], ...failed() });
+      expect(screen.getByTestId('play-error-card')).toBeOnTheScreen();
+      expect(screen.queryByTestId('play-stepper')).toBeNull();
+      await act(async () => fireEvent.press(screen.getByTestId('play-error-details-toggle')));
+      expect(screen.getByTestId('play-stepper')).toBeOnTheScreen();
+      expect(screen.queryByTestId('play-step-explain')).toBeNull();
+    }
+  );
 
   row('E02', 'a start state past its budget: the start card says why', async () => {
     const c = await open();
@@ -396,7 +402,8 @@ describe('PlayScreen cards, stepper and notices (verify V1 WEAK rows)', () => {
       message:
         'Usenet provider outage. Playback doesn’t work right now. It’s the server, not your device.',
     };
-    const cardButtons = () => within(screen.getByTestId('play-error')).getAllByRole('button');
+    const cardButtons = () =>
+      within(screen.getByTestId('play-error-actions')).getAllByRole('button');
     const labels = () => cardButtons().map((button) => button.props.accessibilityLabel);
     const releaseDead = {
       code: 'release_dead',
@@ -623,11 +630,11 @@ describe('PlayScreen cards, stepper and notices (verify V1 WEAK rows)', () => {
 
   it.each([
     ['iPhone landscape', 844, 390, 2],
-    ['iPhone portrait', 390, 844, 4],
-    ['iPad landscape', 1180, 820, 4],
-    ['TV', 1920, 1080, 4],
+    ['iPhone portrait', 390, 844, 3],
+    ['iPad landscape', 1180, 820, 3],
+    ['TV', 1920, 1080, 3],
   ])(
-    'E09 %s: the failure card fits — on a short window the last two steps of "What was tried" and a "show all" (V2)',
+    'E09 %s: the failure card fits — the newest steps of "What was tried", the rest counted and listed under Details (V2, PLAYERUX)',
     async (_name, width, height, lines) => {
       mockWindow = { width, height, scale: 2, fontScale: 1 };
       const c = await open();
@@ -642,21 +649,106 @@ describe('PlayScreen cards, stepper and notices (verify V1 WEAK rows)', () => {
           ],
         }),
       });
-      const shown = () => screen.getByTestId('play-error-tried').children.length;
       expect(screen.queryAllByTestId(/^play-error-tried-[RNSV]$/)).toHaveLength(lines);
-      if (lines === 4) {
-        expect(screen.queryByTestId('play-error-tried-more')).toBeNull();
-        return;
-      }
       expect(screen.getByTestId('play-error-tried-V')).toBeOnTheScreen();
       expect(screen.queryByTestId('play-error-tried-R')).toBeNull();
-      expect(screen.getByTestId('play-error-tried-more')).toHaveTextContent('Show 2 more');
-      expect(shown()).toBeGreaterThan(0);
-      await act(async () => fireEvent.press(screen.getByTestId('play-error-tried-more')));
-      expect(screen.queryAllByTestId(/^play-error-tried-[RNSV]$/)).toHaveLength(4);
-      expect(screen.queryByTestId('play-error-tried-more')).toBeNull();
+      expect(screen.getByTestId('play-error-tried-more')).toHaveTextContent(
+        `+${4 - lines} more under Details`
+      );
+      await act(async () => fireEvent.press(screen.getByTestId('play-error-details-toggle')));
+      expect(screen.queryAllByTestId(/^play-error-details-tried-[RNSV]$/)).toHaveLength(4);
+      expect(screen.queryAllByTestId(/^play-error-tried-[RNSV]$/)).toHaveLength(lines);
     }
   );
+
+  describe('a very long native error and 8 recovery steps (PLAYERUX)', () => {
+    const LOG = Array.from(
+      { length: 12 },
+      (_, index) =>
+        `2026-12-14 20:01:${10 + index} +0000 · https://box.local/stream/abc/seg-${40 + index}.ts · status 404 · domain CoreMediaErrorDomain`
+    ).join('\n');
+    const DETAIL = `AVFoundationErrorDomain -11819 (NSOSStatusErrorDomain -12938) [application/vnd.apple.mpegurl] {${LOG}}: Cannot Complete Action`;
+    const at = { at: 0, revision: 0, category: 'T6', code: 'server_error' };
+    const steps = ['W', 'R', 'N', 'R', 'S', 'Q', 'V', 'G'];
+    const extreme = () =>
+      failed({
+        code: 'engine_error',
+        category: 'T7',
+        actions: ['otherVersion', 'lowerQuality', 'useVlc', 'retry'],
+        params: { reason: DETAIL },
+        detail: DETAIL,
+        hint: { key: 'otherVersion' },
+        tried: steps.map((step, index) => ({ ...at, step, position: 60 * index })),
+      });
+
+    it.each([
+      ['small phone landscape', 667, 375, 2],
+      ['phone portrait', 390, 844, 3],
+      ['tablet', 1180, 820, 3],
+      ['TV', 1920, 1080, 3],
+    ])(
+      '%s: the card is capped to the window, the reason clamped, the actions pinned outside the scroll',
+      async (_name, width, height, lines) => {
+        mockWindow = { width, height, scale: 2, fontScale: 1 };
+        const c = await open();
+        await change(c, { states: ['queued', 'resolving', 'planning', 'starting'], ...extreme() });
+        const card = StyleSheet.flatten(screen.getByTestId('play-error-card').props.style);
+        expect(card.maxHeight).toBeLessThanOrEqual(height);
+        expect(card.width).toBeLessThanOrEqual(width);
+        const reason = screen.getByTestId('play-error-reason');
+        expect(reason.props.numberOfLines).toBe(lines);
+        expect(reason).not.toHaveTextContent(/seg-41/);
+        expect(within(screen.getByTestId('play-error-body')).queryAllByRole('button')).toHaveLength(
+          1
+        );
+        expect(
+          within(screen.getByTestId('play-error-actions')).getAllByRole('button').length
+        ).toBeGreaterThanOrEqual(4);
+        expect(screen.queryAllByTestId(/^play-error-tried-[A-Z]$/)).toHaveLength(lines);
+        expect(screen.getByTestId('play-error-tried-more')).toHaveTextContent(
+          `+${8 - lines} more under Details`
+        );
+        expect(screen.queryByTestId('play-stepper')).toBeNull();
+        expect(screen.queryByTestId('play-error-details')).toBeNull();
+      }
+    );
+
+    it('Details: the full native text (selectable), the start steps and every step; the card width stays', async () => {
+      mockWindow = { width: 667, height: 375, scale: 2, fontScale: 1 };
+      const c = await open();
+      await change(c, { states: ['queued', 'resolving', 'planning'], ...extreme() });
+      const width = () =>
+        StyleSheet.flatten(screen.getByTestId('play-error-card').props.style).width;
+      const before = width();
+      const toggle = screen.getByTestId('play-error-details-toggle');
+      expect(toggle.props.accessibilityState).toMatchObject({ expanded: false });
+      await act(async () => fireEvent.press(toggle));
+      expect(
+        screen.getByTestId('play-error-details-toggle').props.accessibilityState
+      ).toMatchObject({ expanded: true });
+      expect(width()).toBe(before);
+      const message = within(screen.getByTestId('play-error-details-message')).getByText(/seg-51/);
+      expect(message.props.selectable).toBe(true);
+      expect(screen.getByTestId('play-stepper')).toBeOnTheScreen();
+      expect(screen.queryAllByTestId(/^play-error-details-tried-[A-Z]$/)).toHaveLength(8);
+      await act(async () => fireEvent.press(screen.getByTestId('play-error-details-toggle')));
+      expect(screen.queryByTestId('play-error-details')).toBeNull();
+    });
+
+    it('TV: every line of the native text is a focus stop, the primary action keeps the initial focus', async () => {
+      jest.spyOn(Platform, 'isTV', 'get').mockReturnValue(true);
+      mockWindow = { width: 1920, height: 1080, scale: 1, fontScale: 1 };
+      const c = await open();
+      await change(c, extreme());
+      const [first] = within(screen.getByTestId('play-error-actions')).getAllByRole('button');
+      expect(first!.props.hasTVPreferredFocus).toBe(true);
+      await act(async () => fireEvent.press(screen.getByTestId('play-error-details-toggle')));
+      const stops = screen.queryAllByTestId(/^play-error-details-line-\d+$/);
+      expect(stops.length).toBeGreaterThan(12);
+      expect(stops.every((stop) => stop.props.focusable !== false)).toBe(true);
+      expect(screen.getByTestId('play-error-details-tried-stop')).toBeOnTheScreen();
+    });
+  });
 
   it('E06 iPad Safari in full screen: the hint moves down by the Safari chrome like the overlay header (review 10 P3-6)', async () => {
     mockChrome.inset = 40;
@@ -740,7 +832,7 @@ describe('PlayScreen cards, stepper and notices (verify V1 WEAK rows)', () => {
     ['iPhone portrait', 390, 844, false],
     ['iPad landscape', 1180, 820, false],
   ])(
-    'E09 %s: a start that failed with its stepper and 4 steps — the short window drops the stepper and the icon, keeps the cause, the actions and 2 lines (V2 turn 5)',
+    'E09 %s: a start that failed with its stepper and 4 steps — the stepper waits under Details, a short window drops the icon, keeps the cause, the actions and 2 lines (V2 turn 5, PLAYERUX)',
     async (_name, width, height, short) => {
       mockWindow = { width, height, scale: 2, fontScale: 1 };
       const c = await open();
@@ -761,9 +853,9 @@ describe('PlayScreen cards, stepper and notices (verify V1 WEAK rows)', () => {
       });
       expect(screen.getByText('Video file missing on the server')).toBeOnTheScreen();
       expect(screen.getByText('Choose another version')).toBeOnTheScreen();
-      expect(!!screen.queryByTestId('play-stepper')).toBe(!short);
+      expect(screen.queryByTestId('play-stepper')).toBeNull();
       expect(!!screen.queryByTestId('play-error-icon')).toBe(!short);
-      expect(screen.queryAllByTestId(/^play-error-tried-[RNSV]$/)).toHaveLength(short ? 2 : 4);
+      expect(screen.queryAllByTestId(/^play-error-tried-[RNSV]$/)).toHaveLength(short ? 2 : 3);
     }
   );
 

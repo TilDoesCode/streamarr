@@ -930,6 +930,7 @@ export class PlaybackController {
           : this.localActions(cardActions(failure.category, code, extra.serverActions)),
       tried,
       hint: extra.hint,
+      ...(failure.detail ? { detail: failure.detail } : null),
     });
   }
 

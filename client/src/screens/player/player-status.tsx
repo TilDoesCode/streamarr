@@ -14,6 +14,7 @@ import type { Attempt } from '@/player/recovery/ladder';
 import { usePlayerT } from '@/player/use-player-t';
 import { useDesign } from '@/theme';
 
+import { recentEntries } from './failure-details';
 import { StatusAction } from './status-action';
 
 export type PlayerStatusProps = {
@@ -139,26 +140,33 @@ const styles = StyleSheet.create({
   centre: { alignItems: 'center', justifyContent: 'center' },
 });
 
-/** "What was tried" on the failure card: one line per ladder step, with the failure that led to it. */
-export function RecoveryLog({ tried, limit }: { tried: readonly Attempt[]; limit?: number }) {
+/** "What was tried" on the failure card: the newest `limit` ladder steps with the failure that led to each; Details has all. */
+export function RecoveryLog({
+  tried,
+  limit,
+  testID = 'play-error-tried',
+}: {
+  tried: readonly Attempt[];
+  limit?: number;
+  testID?: string;
+}) {
   const pt = usePlayerT();
   const { t } = useTranslation();
   const design = useDesign();
-  const [all, setAll] = useState(false);
   if (!tried.length) return null;
-  // A short window (a phone in landscape) shows the last steps; the rest on request (V2).
-  const hidden = !all && limit !== undefined ? Math.max(0, tried.length - limit) : 0;
+  const { shown, hidden } = recentEntries(tried, limit ?? tried.length);
   return (
-    <View testID="play-error-tried" style={{ gap: design.space.xs, alignSelf: 'stretch' }}>
+    <View testID={testID} style={{ gap: design.space.xs, alignSelf: 'stretch' }}>
       <Text variant="overline" tone="muted">
         {pt('tried.title')}
       </Text>
-      {tried.slice(hidden).map((attempt, index) => (
+      {shown.map((attempt, index) => (
         <Text
           key={index}
           variant="caption"
           tone="muted"
-          testID={`play-error-tried-${attempt.step}`}>
+          numberOfLines={limit === undefined ? undefined : 1}
+          testID={`${testID}-${attempt.step}`}>
           {`${pt(`tried.${attempt.step}`, { time: clock(attempt.position) })} · ${
             // A code the app does not know (a server's internal_error) reads by the attempt's category, like the card (S9c E10).
             isKnownErrorCode(attempt.code)
@@ -168,12 +176,9 @@ export function RecoveryLog({ tried, limit }: { tried: readonly Attempt[]; limit
         </Text>
       ))}
       {hidden ? (
-        <StatusAction
-          testID="play-error-tried-more"
-          primary={false}
-          label={pt('tried.more', { count: hidden })}
-          onPress={() => setAll(true)}
-        />
+        <Text testID={`${testID}-more`} variant="caption" tone="subtle">
+          {pt('tried.more', { count: hidden })}
+        </Text>
       ) : null}
     </View>
   );

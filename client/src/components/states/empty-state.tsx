@@ -1,6 +1,6 @@
 import type { LucideIcon } from '@/components/icons';
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
+import { View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { CENTRED_ROW, FocusGuide } from '@/components/focus';
 import { Text } from '@/components/ui/text';
@@ -35,7 +35,6 @@ export function EmptyState({
   testID,
 }: EmptyStateProps) {
   const design = useDesign();
-  const actionGap = useFocusGap(design.space.md);
   const disc = design.px(64);
   const textWidth = design.px(440);
   return (
@@ -78,21 +77,39 @@ export function EmptyState({
           {detail}
         </Text>
       ) : null}
-      {actions ? (
-        <FocusGuide
-          remember
-          trap={CENTRED_ROW}
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            justifyContent: 'center',
-            gap: actionGap,
-            marginTop: design.space.sm,
-            maxWidth: design.px(720),
-          }}>
-          {actions}
-        </FocusGuide>
-      ) : null}
+      {actions ? <ActionRow style={{ marginTop: design.space.sm }}>{actions}</ActionRow> : null}
     </View>
+  );
+}
+
+/** A centred, wrapping row of buttons that keeps TV focus inside (the first is the primary action). */
+export function ActionRow({
+  children,
+  style,
+  testID,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}) {
+  const design = useDesign();
+  const actionGap = useFocusGap(design.space.md);
+  return (
+    <FocusGuide
+      testID={testID}
+      remember
+      trap={CENTRED_ROW}
+      style={[
+        {
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: actionGap,
+          maxWidth: design.px(720),
+        },
+        style,
+      ]}>
+      {children}
+    </FocusGuide>
   );
 }

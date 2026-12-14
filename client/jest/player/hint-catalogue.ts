@@ -614,7 +614,7 @@ export const PLAYER_CODES: string[] = [
 
 /** Keys that are not states (control labels, menus) and stay out of the catalogue. */
 export const NOT_STATES =
-  /^(controls|methods|quality|enginePref|info|resume|upNext|endCard|ended|subtitlesOff|forced|trackFallback|offer\.\w+\.(accept|decline))\b/;
+  /^(controls|methods|quality|enginePref|info|resume|upNext|endCard|ended|subtitlesOff|forced|trackFallback|stepper\.details|offer\.\w+\.(accept|decline))\b/;
 
 /** Different states that share a text because the viewer does the same about them. */
 export const SHARED_TEXTS: Record<string, string> = {

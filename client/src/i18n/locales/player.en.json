@@ -25,7 +25,14 @@
       "dead": "missing data"
     },
     "repair": "{percent, number, percent} repaired · about {eta} left",
-    "repairProgress": "{percent, number, percent} repaired"
+    "repairProgress": "{percent, number, percent} repaired",
+    "details": {
+      "toggle": "Details",
+      "show": "Show technical details",
+      "hide": "Hide technical details",
+      "message": "Error message",
+      "steps": "Start steps"
+    }
   },
   "resume": {
     "title": "Continue watching?",
@@ -283,6 +290,6 @@
     "V": "Another version",
     "G": "Stopped trying",
     "A": "Converted the audio",
-    "more": "Show {count} more"
+    "more": "+{count} more under Details"
   }
 }

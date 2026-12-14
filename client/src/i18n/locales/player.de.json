@@ -25,7 +25,14 @@
       "dead": "unvollständig"
     },
     "repair": "{percent, number, percent} repariert · noch etwa {eta}",
-    "repairProgress": "{percent, number, percent} repariert"
+    "repairProgress": "{percent, number, percent} repariert",
+    "details": {
+      "toggle": "Details",
+      "show": "Technische Details anzeigen",
+      "hide": "Technische Details ausblenden",
+      "message": "Fehlermeldung",
+      "steps": "Startschritte"
+    }
   },
   "resume": {
     "title": "Weiterschauen?",
@@ -283,6 +290,6 @@
     "V": "Andere Version",
     "G": "Nicht weiter versucht",
     "A": "Ton umgewandelt",
-    "more": "{count} weitere anzeigen"
+    "more": "+{count} weitere unter Details"
   }
 }
