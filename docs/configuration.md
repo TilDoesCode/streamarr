@@ -128,7 +128,7 @@ Standard. The list marks the profile in use with a **Default** (or **Movies defa
 default**) badge. Fresh installs rank with Standard as before.
 
 **Viewers may choose a profile** (on by default) lets each viewer account pick its own profile in the
-app (Settings → Bewertungsprofil / Ranking profile); the choice is stored per account, so TV, phone and
+app (Settings → Wiedergabe → Bewertungsprofil / Playback → Ranking profile); the choice is stored per account, so TV, phone and
 web rank alike. Turn it off to make the server default binding for everyone — stored choices are kept
 for when you turn it back on. Give profiles a short **Description for viewers** ("Prefers 4K HDR",
 "Saves bandwidth"); the app shows it with the profile's derived traits. Deleting a profile moves its

@@ -56,7 +56,7 @@ Every viewer response carries `"accountType": "viewer"`.
 | Max. concurrent streams | How many [playbacks](#playback) may run at once across the viewer's devices (empty = unlimited). |
 | Downloads allowed | On (default) lets the viewer keep versions on a device for offline playback ([Downloads](#downloads)); off answers `403 downloads_not_allowed` and stops the viewer's file links at once. |
 | Max. downloads at once | Download transfers the viewer may run at once across devices (1–10; empty = the server default, 2). |
-| Ranking profile | Chosen by the viewer in the app (Settings → Bewertungsprofil); empty follows the server default. Admins set the default and whether viewers may choose under **Profiles** ([configuration](configuration.md#default-ranking-profile-and-viewer-choice)). |
+| Ranking profile | Chosen by the viewer in the app (Settings → Wiedergabe → Bewertungsprofil); empty follows the server default. Admins set the default and whether viewers may choose under **Profiles** ([configuration](configuration.md#default-ranking-profile-and-viewer-choice)). |
 
 Admins can also disable an account (all its sessions end immediately), unlock it after
 too many failed sign-ins, assign or generate a new password, reset a lost authenticator,
@@ -247,7 +247,7 @@ needs no extra setup beyond a TMDB credential and at least one indexer.
   server decides for real when playback starts. Once the server has opened a release (a playback
   probe or a live stream), the prediction uses its real container instead of assuming MKV.
 - **Versions follow the viewer's ranking profile.** The order is the ranker score of the profile in
-  effect for this viewer: their own choice (Settings → Bewertungsprofil; stored per account), else the
+  effect for this viewer: their own choice (Settings → Wiedergabe → Bewertungsprofil; stored per account), else the
   server default for movies or series, else the built-in Standard (resolution, source, codec, audio,
   size, …; Standard prefers 1080p over 2160p), not "highest resolution first". A profile's rejections
   apply too (e.g. a minimum custom-format score hides releases for its viewers only). The indexer

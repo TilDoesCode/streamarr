@@ -87,7 +87,7 @@ STREAMARR_EMBEDDED_SERVER=1 npx expo prebuild --platform android --no-clean
 `jniLibs/arm64-v8a`, the published server as `assets/embedded-server/server.zip`) and turns on legacy
 jniLibs packaging. The bundle is git-ignored; a prebuild without it fails with the build command, and
 `STREAMARR_EMBEDDED_SERVER=0` (phone builds) leaves the module out entirely so `embeddedServer.supported`
-is `false`. Dev builds have `/dev/server` (Settings → Developer) to start the server and read its log.
+is `false`. Dev builds have `/dev/server` (Settings → About → Developer) to start the server and read its log.
 
 ## iOS sideloading (AltStore / SideStore) and OTA updates
 
@@ -104,8 +104,8 @@ iOS builds are distributed unsigned; AltStore, SideStore or Sideloadly re-sign t
   installs with the same runtime get an OTA update, so native changes always arrive as a new IPA/APK.
   A local fingerprint differs from the shipped one if `node_modules` was modified (e.g. by a Gradle build
   rewriting a package's `AndroidManifest.xml`): reinstall the package before publishing from a dev machine.
-- **In the app** (`src/app-update/`): Settings → App updates shows the installed version, update and
-  runtime and has "Check for updates" (download, then restart). A required reinstall is detected from the
+- **In the app** (`src/app-update/`): Settings → App → App updates has "Check for updates" (download, then restart);
+  Settings → About shows the installed version, update and runtime. A required reinstall is detected from the
   release manifests on the `altstore` branch (`source.json` for iOS, `android.json` for Android TV, written by
   `scripts/release-android-manifest.mjs`): a newer build whose runtime differs from the installed one shows a
   banner on Home and opens AltStore/SideStore (else the IPA) or the APK download. A downloaded OTA update
@@ -175,5 +175,9 @@ iOS builds are distributed unsigned; AltStore, SideStore or Sideloadly re-sign t
 - Forms: `TextField` / `PasswordField`. On TV the field is a `Focusable` and only becomes an editable input
   while the keyboard is up (OK opens it), so Up/Down never get stuck moving the text cursor; `initialFocus`
   gives remote focus on TV and keyboard focus on desktop web.
+- Settings: `/settings` is an overview (profile card + one row per category with a one-line summary and, where it
+  matters, a status dot); each category is its own stack page in `src/app/(app)/(tabs)/(settings)/settings/` built on
+  `SettingsPage` (Account → profile, password, e-mail, two-step and devices pages; Playback; Downloads; App; About).
+  New settings go into their category page, never onto the overview.
 - `/dev/gallery` renders every component and state (linked from the placeholder home in dev builds).
 - `scripts/render-placeholder-assets.mjs` regenerates the placeholder icons, splash and TV art.

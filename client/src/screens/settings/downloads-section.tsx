@@ -107,6 +107,7 @@ function DownloadsSettings({ offline, titled }: { offline: boolean; titled: bool
           icon={Download}
           label={t('downloads.settings.open')}
           description={t('downloads.settings.openHint', { count, size })}
+          hasTVPreferredFocus
           onPress={() => router.navigate('/downloads')}
         />
       )}
