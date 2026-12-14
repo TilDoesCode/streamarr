@@ -1,6 +1,9 @@
 import {
   overviewLinesBeside,
+  phoneFactsMinHeight,
   phoneStatusMinHeight,
+  phoneVersionCardHeight,
+  phoneVersionRows,
   STAGE_SLOTS,
   stageSlotHeights,
 } from '../stage-slots';
@@ -54,5 +57,35 @@ describe('phoneStatusMinHeight', () => {
     expect(
       phoneStatusMinHeight({ callout: { lineHeight: 21 }, caption: { lineHeight: 16 } }, 4)
     ).toBe(41);
+  });
+});
+
+describe('phone version card', () => {
+  const type = { caption: { lineHeight: 16 } };
+  const px = (value: number) => value;
+
+  it('gives the badge line room for a badge (caption, padding, hairline)', () => {
+    expect(phoneVersionRows(type, px)).toEqual({ badge: 22, headline: 24, chips: 20 });
+  });
+
+  it('adds padding, gaps and the glass hairline to the rows', () => {
+    // 2 × 16 padding + 2 × 1 border + 22 + 24 + 20 + 2 × 4 gap
+    expect(phoneVersionCardHeight(phoneVersionRows(type, px), 4, 16)).toBe(108);
+  });
+
+  it('scales the badge padding with the design', () => {
+    expect(phoneVersionRows(type, (value) => value * 2).badge).toBe(26);
+  });
+});
+
+describe('phoneFactsMinHeight', () => {
+  it('is as tall as a spec label when that is taller than the facts line', () => {
+    const px = (value: number) => value;
+    expect(phoneFactsMinHeight({ callout: { lineHeight: 21 }, spec: { lineHeight: 14 } }, px)).toBe(
+      22
+    );
+    expect(phoneFactsMinHeight({ callout: { lineHeight: 30 }, spec: { lineHeight: 14 } }, px)).toBe(
+      30
+    );
   });
 });

@@ -36,20 +36,29 @@ export function phoneStatusMinHeight(type: { callout: Line; caption: Line }, gap
   return type.callout.lineHeight + gap + type.caption.lineHeight;
 }
 
-/** Phone hero: the version card's height (overline, headline, method row) inside its vertical `padding`. */
+/** Phone version card rows (badge line, headline, method chip line), equal for the skeleton and the loaded card. */
+export function phoneVersionRows(type: { caption: Line }, px: (value: number) => number) {
+  return {
+    badge: type.caption.lineHeight + px(2) * 2 + 2,
+    headline: 24,
+    chips: type.caption.lineHeight + 4,
+  };
+}
+
+/** Phone version card height for `rows` with `gap` between them, `padding` above and below and the glass hairline. */
 export function phoneVersionCardHeight(
-  type: { overline: Line; caption: Line },
-  headline: number,
+  rows: ReturnType<typeof phoneVersionRows>,
   gap: number,
   padding: number,
-  chipPadding: number
+  border = 1
 ): number {
-  return (
-    padding * 2 +
-    type.overline.lineHeight +
-    headline +
-    type.caption.lineHeight +
-    chipPadding * 2 +
-    gap * 2
-  );
+  return padding * 2 + border * 2 + rows.badge + rows.headline + rows.chips + gap * 2;
+}
+
+/** Phone facts row: as tall as a spec label, so the labels arriving with the versions add no height. */
+export function phoneFactsMinHeight(
+  type: { callout: Line; spec: Line },
+  px: (value: number) => number
+): number {
+  return Math.max(type.callout.lineHeight, type.spec.lineHeight + px(3) * 2 + 2);
 }
