@@ -115,7 +115,9 @@ public sealed class TvCatalogService(
         string? profileId,
         CancellationToken cancellationToken,
         QualityProfile? profile = null,
-        bool includeRejected = false)
+        bool includeRejected = false,
+        ViewerSearchWindow? window = null,
+        Action<SeasonReleaseOverlay>? publish = null)
     {
         var seriesTask = tmdb.GetTvSeriesCatalogAsync(tmdbId, cancellationToken);
         var seasonTask = tmdb.GetTvSeasonCatalogAsync(tmdbId, seasonNumber, cancellationToken);
@@ -137,52 +139,58 @@ public sealed class TvCatalogService(
                 DraftProfile = profile,
                 ResolvedTarget = seriesCatalog.Series,
             },
-            cancellationToken);
+            cancellationToken,
+            window,
+            publish is null ? null : snapshot => publish(BuildOverlay(snapshot)));
+        return BuildOverlay(aggregation);
 
-        var availableByEpisode = aggregation.Works
-            .Where(work => work.MediaType == MediaType.Tv
-                           && work.TmdbId == tmdbId
-                           && work.Season == seasonNumber
-                           && work.Episode is not null)
-            .GroupBy(work => work.Episode!.Value)
-            .ToDictionary(
-                group => group.Key,
-                group => group
-                    .SelectMany(work => work.Releases)
-                    .Where(release => includeRejected || !release.Rejected)
-                    .GroupBy(release => release.ReleaseId, StringComparer.Ordinal)
-                    .Select(releases => releases.First())
-                    .OrderByDescending(release => release.Score)
-                    .ThenBy(release => release.Title, StringComparer.OrdinalIgnoreCase)
-                    .ToArray());
-
-        // Season packs surface as season-level works (Episode == null). They are playable
-        // for every canonical episode: overlay them onto each episode's release list and
-        // register the release under each episode work, so a later /resolve with that
-        // workId can select the episode's payload inside the pack.
-        var packReleases = SeasonPackReleases(aggregation.Works, tmdbId, seasonNumber, includeRejected);
-        if (packReleases.Count > 0)
+        SeasonReleaseOverlay BuildOverlay(SearchAggregation result)
         {
-            releaseStore.RegisterRange(seasonCatalog.Episodes
-                .SelectMany(episode => packReleases.Select(release => new RegisteredRelease
-                {
-                    WorkId = EpisodeWorkId(tmdbId, seasonNumber, episode.EpisodeNumber),
-                    Release = release,
-                })));
-        }
-
-        return new SeasonReleaseOverlay(
-            seriesCatalog,
-            seasonCatalog,
-            seasonCatalog.Episodes
-                .GroupBy(episode => episode.EpisodeNumber)
+            var availableByEpisode = result.Works
+                .Where(work => work.MediaType == MediaType.Tv
+                               && work.TmdbId == tmdbId
+                               && work.Season == seasonNumber
+                               && work.Episode is not null)
+                .GroupBy(work => work.Episode!.Value)
                 .ToDictionary(
                     group => group.Key,
-                    group => (IReadOnlyList<Release>)MergeEpisodeReleases(
-                        availableByEpisode.GetValueOrDefault(group.Key, []),
-                        packReleases).ToArray()),
-            packReleases.Select(release => release.ReleaseId).ToHashSet(StringComparer.Ordinal),
-            aggregation.Outcomes);
+                    group => group
+                        .SelectMany(work => work.Releases)
+                        .Where(release => includeRejected || !release.Rejected)
+                        .GroupBy(release => release.ReleaseId, StringComparer.Ordinal)
+                        .Select(releases => releases.First())
+                        .OrderByDescending(release => release.Score)
+                        .ThenBy(release => release.Title, StringComparer.OrdinalIgnoreCase)
+                        .ToArray());
+
+            // Season packs surface as season-level works (Episode == null). They are playable
+            // for every canonical episode: overlay them onto each episode's release list and
+            // register the release under each episode work, so a later /resolve with that
+            // workId can select the episode's payload inside the pack.
+            var packReleases = SeasonPackReleases(result.Works, tmdbId, seasonNumber, includeRejected);
+            if (packReleases.Count > 0)
+            {
+                releaseStore.RegisterRange(seasonCatalog.Episodes
+                    .SelectMany(episode => packReleases.Select(release => new RegisteredRelease
+                    {
+                        WorkId = EpisodeWorkId(tmdbId, seasonNumber, episode.EpisodeNumber),
+                        Release = release,
+                    })));
+            }
+
+            return new SeasonReleaseOverlay(
+                seriesCatalog,
+                seasonCatalog,
+                seasonCatalog.Episodes
+                    .GroupBy(episode => episode.EpisodeNumber)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => (IReadOnlyList<Release>)MergeEpisodeReleases(
+                            availableByEpisode.GetValueOrDefault(group.Key, []),
+                            packReleases).ToArray()),
+                packReleases.Select(release => release.ReleaseId).ToHashSet(StringComparer.Ordinal),
+                result.Outcomes);
+        }
     }
 
     private static TvSeriesDetailsResponse ToSeriesDetails(

@@ -324,8 +324,14 @@ public sealed record CatalogVersionsResponse
     /// <summary>True when this list was not searched for this request (see <c>?refresh=true</c>).</summary>
     public bool FromCache { get; init; }
 
-    /// <summary>True when at least one indexer failed; such lists are not cached.</summary>
+    /// <summary>True while the indexer search is running or when one or more requests failed.</summary>
     public bool Incomplete { get; init; }
+
+    /// <summary>True when the list is past its freshness TTL but within its maximum cache age.</summary>
+    public bool Stale { get; init; }
+
+    /// <summary>Suggested delay before fetching versions again for a stale or incomplete list.</summary>
+    public int? RetryAfterSeconds { get; init; }
 
     /// <summary>True when <c>cachedOnly=true</c> found no cached list: <c>versions</c> is empty and a background lookup is queued.</summary>
     public bool CacheMiss { get; init; }

@@ -37,6 +37,7 @@ public sealed record NewznabSearchResponse
 
     /// <summary>newznab:response total (may exceed <see cref="Items"/> when paged).</summary>
     public int? Total { get; init; }
+    public int? Offset { get; init; }
 }
 
 /// <summary>A category (with optional subcategories) from a <c>t=caps</c> response.</summary>

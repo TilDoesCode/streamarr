@@ -9,8 +9,11 @@ public sealed class IndexerSearchOptions
     /// <summary>Per-indexer request timeout; a slow indexer is dropped, not awaited.</summary>
     public int PerIndexerTimeoutSeconds { get; set; } = 30;
 
-    /// <summary>Minimum gap between consecutive requests to the same indexer (rate limit).</summary>
+    /// <summary>Interval to refill one request token for an indexer.</summary>
     public int PerIndexerRateLimitMilliseconds { get; set; } = 1000;
+    public int PerIndexerRateLimitBurst { get; set; } = 4;
+    public int PerIndexerPageConcurrency { get; set; } = 4;
+    public int PerIndexerSequentialCooldownSeconds { get; set; } = 30;
 
     /// <summary>Result cap sent to each indexer when the query doesn't set one.</summary>
     public int DefaultLimit { get; set; } = 100;

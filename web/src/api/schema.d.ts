@@ -13179,8 +13179,15 @@ export interface components {
             checkedAt: string;
             /** @description True when this list was not searched for this request (see `?refresh=true`). */
             fromCache?: boolean;
-            /** @description True when at least one indexer failed; such lists are not cached. */
+            /** @description True while the indexer search is running or when one or more requests failed. */
             incomplete?: boolean;
+            /** @description True when the list is past its freshness TTL but within its maximum cache age. */
+            stale?: boolean;
+            /**
+             * Format: int32
+             * @description Suggested delay before fetching versions again for a stale or incomplete list.
+             */
+            retryAfterSeconds?: number | null;
             /** @description True when `cachedOnly=true` found no cached list: `versions` is empty and a background lookup is queued. */
             cacheMiss?: boolean;
         };

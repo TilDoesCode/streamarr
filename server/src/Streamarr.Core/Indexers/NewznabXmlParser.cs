@@ -41,10 +41,7 @@ public static class NewznabXmlParser
         if (channel is null)
             throw new NewznabParseException("Newznab response had no <channel> element.");
 
-        int? total = null;
         var responseEl = channel.Element(Newznab + "response");
-        if (responseEl is not null && int.TryParse(responseEl.Attribute("total")?.Value, out var t))
-            total = t;
 
         var itemLimit = Math.Clamp(maxItems, 1, MaxItems);
         var items = new List<NewznabItem>(Math.Min(itemLimit, 256));
@@ -55,7 +52,12 @@ public static class NewznabXmlParser
                 items.Add(item);
         }
 
-        return new NewznabSearchResponse { Items = items, Total = total };
+        return new NewznabSearchResponse
+        {
+            Items = items,
+            Total = ParseIntAttr(responseEl, "total"),
+            Offset = ParseIntAttr(responseEl, "offset"),
+        };
     }
 
     private static NewznabItem? TryParseItem(XElement itemEl)

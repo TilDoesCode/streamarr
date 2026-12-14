@@ -19784,7 +19784,17 @@
           },
           "incomplete": {
             "type": "boolean",
-            "description": "True when at least one indexer failed; such lists are not cached."
+            "description": "True while the indexer search is running or when one or more requests failed."
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True when the list is past its freshness TTL but within its maximum cache age."
+          },
+          "retryAfterSeconds": {
+            "type": "integer",
+            "description": "Suggested delay before fetching versions again for a stale or incomplete list.",
+            "format": "int32",
+            "nullable": true
           },
           "cacheMiss": {
             "type": "boolean",
