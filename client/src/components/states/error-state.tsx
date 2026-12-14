@@ -6,7 +6,7 @@ import type { ErrorParams } from '@/api/errors';
 
 import { ActionRow, EmptyState } from '@/components/states/empty-state';
 import { Button, type ButtonSize } from '@/components/ui/button';
-import { colors } from '@/theme';
+import { colors, useDesign } from '@/theme';
 
 export type ErrorAction =
   | 'retry'
@@ -127,10 +127,15 @@ export function ErrorActions({
   column?: boolean;
   testID?: string;
 }) {
+  const design = useDesign();
   return (
     <ActionRow
       testID={testID}
-      style={column ? { flexDirection: 'column', alignItems: 'stretch' } : undefined}>
+      style={
+        column
+          ? { flexDirection: 'column', alignItems: 'stretch', gap: design.space.sm }
+          : undefined
+      }>
       <ErrorButtons actions={actions} onAction={onAction} autoFocus={autoFocus} size={size} />
     </ActionRow>
   );
