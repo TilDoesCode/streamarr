@@ -7,7 +7,13 @@ import { toAppError } from '@/api/errors';
 import { playTarget } from '@/browse/play-target';
 import { useVersions } from '@/browse/queries';
 import { resumeSeconds, type PlayWatchState } from '@/browse/title-actions';
-import { predictedMethod, versionFormats, versionHeadline } from '@/browse/version-format';
+import {
+  predictedMethod,
+  retentionDescription,
+  versionFormats,
+  versionHeadline,
+} from '@/browse/version-format';
+import { VersionRetentionPill } from '@/browse/version-panel';
 import { Focusable, FocusLift, useFocusState } from '@/components/focus';
 import { Glass } from '@/components/glass';
 import { methodTone, SPEC_TONES } from '@/components/spec';
@@ -94,7 +100,12 @@ export function VersionSummary({
       <Focusable
         testID="versions-summary"
         role="button"
-        accessibilityLabel={t('versions.openAll', { count: list.length })}
+        accessibilityLabel={[
+          t('versions.openAll', { count: list.length }),
+          retentionDescription(version, t),
+        ]
+          .filter(Boolean)
+          .join('. ')}
         onPress={onOpen}>
         <FocusLift kind="none" radius={RADIUS}>
           <SummarySurface>
@@ -118,11 +129,14 @@ export function VersionSummary({
                   />
                 ) : null}
               </View>
-              <Text
-                numberOfLines={1}
-                style={{ fontFamily: fonts.displayBold, fontSize: 19, lineHeight: 24 }}>
-                {versionHeadline(version) || version.name}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: design.space.sm }}>
+                <Text
+                  numberOfLines={1}
+                  style={{ flex: 1, fontFamily: fonts.displayBold, fontSize: 19, lineHeight: 24 }}>
+                  {versionHeadline(version) || version.name}
+                </Text>
+                <VersionRetentionPill version={version} />
+              </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: design.space.sm }}>
                 {onDevice ? (
                   <View

@@ -17,7 +17,9 @@ public sealed class TvCatalogService(
     ITmdbClient tmdb,
     SearchService searchService,
     GeneralConfigService generalConfig,
-    IReleaseStore releaseStore)
+    IReleaseStore releaseStore,
+    ProviderConfigService providers,
+    TimeProvider time)
 {
     public const int MaxSeriesCandidates = 3;
 
@@ -64,6 +66,8 @@ public sealed class TvCatalogService(
         var config = await generalConfig.GetAsync(cancellationToken);
         var addStreamarrBadge = config.AddStreamarrBadge;
         var addReleaseScoreToName = config.AddReleaseScoreToName;
+        var retentionDays = await providers.EffectiveRetentionDaysAsync(cancellationToken);
+        var now = time.GetUtcNow();
         var seriesCatalog = overlay.Series;
         var seasonCatalog = overlay.Season;
 
@@ -100,7 +104,7 @@ public sealed class TvCatalogService(
                 People = episode.People,
                 AddStreamarrBadge = addStreamarrBadge,
                 Releases = overlay.EpisodeReleases.GetValueOrDefault(episode.EpisodeNumber, [])
-                    .Select(release => ToReleaseDto(release, addReleaseScoreToName))
+                    .Select(release => ReleaseDto.From(release, addReleaseScoreToName, now, retentionDays))
                     .ToArray(),
             }).ToArray(),
             Indexers = overlay.Outcomes.Select(ToDiagnosticDto).ToArray(),
@@ -241,34 +245,6 @@ public sealed class TvCatalogService(
         AirDate = season.AirDate,
         PosterUrl = season.PosterUrl,
         EpisodeCount = season.EpisodeCount,
-    };
-
-    private static ReleaseDto ToReleaseDto(Release release, bool addScoreToName) => new()
-    {
-        ReleaseId = release.ReleaseId,
-        Title = release.Title,
-        Indexer = release.Indexer,
-        SizeBytes = release.SizeBytes,
-        Quality = new QualityDto
-        {
-            Resolution = release.Quality.Resolution,
-            Source = release.Quality.Source,
-            Codec = release.Quality.Codec,
-            Hdr = release.Quality.Hdr,
-            Audio = release.Quality.Audio,
-            Edition = release.Quality.Edition,
-            Proper = release.Quality.Proper,
-            Repack = release.Quality.Repack,
-        },
-        Languages = release.Languages,
-        ReleaseGroup = release.ReleaseGroup,
-        AgeDays = release.AgeDays,
-        Grabs = release.Grabs,
-        Score = release.Score,
-        AddScoreToName = addScoreToName,
-        Rejected = release.Rejected,
-        RejectionReasons = release.RejectionReasons,
-        Health = release.Health.ToString().ToLowerInvariant(),
     };
 
     private static IndexerDiagnosticDto ToDiagnosticDto(Streamarr.Core.Indexers.IndexerOutcome outcome) => new()

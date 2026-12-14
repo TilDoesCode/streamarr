@@ -228,7 +228,8 @@ public sealed partial class ViewerCatalogService
     {
         var lastPlayed = anchorTitle is null ? await LastPlayedAsync(viewer, key, work.Releases.Releases, ct) : new LastPlayed(anchorTitle, null);
         var offline = new Dictionary<string, OfflinePrediction>(StringComparer.Ordinal);
-        var (versions, _) = MapVersions(viewer, key, work.Releases, work.Runtime, work.PackEpisodes, device: null, play, languages, lastPlayed, legs: null, offline);
+        var retentionDays = await providers.EffectiveRetentionDaysAsync(ct);
+        var (versions, _) = MapVersions(viewer, key, work.Releases, work.Runtime, work.PackEpisodes, device: null, play, languages, lastPlayed, legs: null, offline, retentionDays);
         var coverage = work.Season is { } season ? Coverage(season) : null;
         var candidates = versions.Select(v => Candidate(v, offline[v.ReleaseId].Dto, key, coverage?.GetValueOrDefault(v.ReleaseId), work.PackEpisodes)).ToList();
         var points = LanguagePoints(viewer, key, languages);

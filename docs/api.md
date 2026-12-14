@@ -793,8 +793,12 @@ block-account backup.
 // ProviderWrite (POST/PUT)
 { "name": "primary", "host": "news.example.com", "port": 563, "useSsl": true,
   "username": "user", "password": "secret", "maxConnections": 20,
-  "priority": 0, "enabled": true, "isBackupOnly": false }
+  "priority": 0, "enabled": true, "isBackupOnly": false, "retentionDays": 4000 }
 ```
+`retentionDays` is optional and accepts whole numbers from 1 to 20,000. Use
+`null` for unknown retention or to clear the value. Omitting it on update preserves
+the existing value. `ProviderResponse` also returns `retentionDays`.
+
 Reads return `ProviderResponse` with `password` masked and `hasPassword: true`. `POST
 /{id}/test` connects + `AUTHINFO` and reports `success`, `achievableConnections`
 (≤ `maxConnections`), and `requestedConnections`.
@@ -1462,7 +1466,7 @@ belong to the viewer module (§ 12) and behave like the other viewer endpoints:
 | `GET …/series/{tmdbId}` | Series details, season summaries, `watch` summary + `access` | TMDB series detail (+ up to a few season lists for the next episode); **no indexer call** |
 | `GET …/series/{tmdbId}/seasons/{n}` | TMDB episodes with per-episode `watch` | One TMDB season call; **no indexer call** |
 | `GET …/series/{tmdbId}/seasons/{n}?availability=true` | The same plus `versionCount` per episode and `availability` | One season-wide indexer fan-out, shared with the episode versions cache |
-| `GET …/works/{workId}/versions` | `{ workId, mediaType, versions: VersionDto[], checkedAt, fromCache, incomplete, cacheMiss, stale, retryAfterSeconds }` | One indexer fan-out (movie) or one season fan-out (episode); **none** with `cachedOnly=true` |
+| `GET …/works/{workId}/versions` | `{ workId, mediaType, versions: VersionDto[], retentionDays, checkedAt, fromCache, incomplete, cacheMiss, stale, retryAfterSeconds }` | One indexer fan-out (movie) or one season fan-out (episode); **none** with `cachedOnly=true` |
 
 **Items and rows.** A `CatalogItem` is a card: `workId` (`tmdb-movie-603` or `tmdb-tv-1396`),
 `mediaType` (`movie` or `series`), `tmdbId`, `title`, `originalTitle`, `year`, `overview`,
@@ -1587,6 +1591,14 @@ ranking is the normal search ranking (the ranker score of the default quality pr
   screen shows it in HDR (`predictedHdr` not `sdr`). So on a 4K HDR TV a 4K HDR10 version that plays
   directly outranks the 1080p one the Standard profile prefers, while a 4K transcode keeps the profile's
   order. Without a device profile the profile's own resolution order applies.
+- **Release age and retention.** `ageDays` reports whole days since `usenetdate` or
+  `pubDate`. `ageKnown: false` distinguishes a missing date from a release posted
+  today. `beyondRetention` is true when the known age strictly exceeds the longest
+  advertised retention of all enabled providers, including backups. The versions
+  response returns that limit as `retentionDays`, or null if no provider is enabled
+  or any enabled provider has unknown retention. A flagged `VersionDto` also carries
+  the limit so it can be shown in download and playback views. Search and debug search
+  expose `ageKnown` and `beyondRetention` on their release rows.
 - **Copies.** The same release name from two indexers, or a repost, within 2 % of the size is listed
   once: the copy that is downloaded (`local: "ready"`), else the one this work last played, else the one
   being downloaded, else the healthiest; it is ranked like its best copy. A playback of a hidden copy

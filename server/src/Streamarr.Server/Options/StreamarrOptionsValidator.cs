@@ -237,6 +237,8 @@ public sealed class StreamarrOptionsValidator : IValidateOptions<StreamarrOption
                 failures.Add($"Provider '{p.Name}' has an invalid host.");
             if (p.Port is < 1 or > 65535)
                 failures.Add($"Provider '{p.Name}' has an invalid port.");
+            if (p.RetentionDays is < 1 or > 20_000)
+                failures.Add($"Provider '{p.Name}' retentionDays must be between 1 and 20000.");
             if (p.MaxConnections is < 1 or > 100)
                 failures.Add($"Provider '{p.Name}' maxConnections must be between 1 and 100.");
             if (ContainsControl(p.Username) || ContainsControl(p.Password))

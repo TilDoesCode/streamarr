@@ -552,6 +552,9 @@ namespace Streamarr.Server.Persistence.Migrations
                     b.Property<int>("Priority")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("RetentionDays")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("TunnelId")
                         .HasColumnType("TEXT");
 

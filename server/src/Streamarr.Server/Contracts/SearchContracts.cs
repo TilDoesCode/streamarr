@@ -1,3 +1,5 @@
+using Streamarr.Core.Media;
+
 using Streamarr.Core.Profiles;
 using Streamarr.Core.Tmdb;
 
@@ -60,6 +62,8 @@ public sealed record ReleaseDto
     public IReadOnlyList<string> Languages { get; init; } = [];
     public string? ReleaseGroup { get; init; }
     public int AgeDays { get; init; }
+    public bool AgeKnown { get; init; }
+    public bool BeyondRetention { get; init; }
     public int Grabs { get; init; }
     public int Score { get; init; }
     public bool AddScoreToName { get; init; }
@@ -68,6 +72,42 @@ public sealed record ReleaseDto
 
     /// <summary>"unknown" | "ready" | "degraded" | "dead" (known only after a resolve).</summary>
     public required string Health { get; init; }
+
+    internal static ReleaseDto From(Release release, bool addScoreToName, DateTimeOffset? now = null, int? retentionDays = null)
+    {
+        var ageDays = release.GetAgeDays(now ?? DateTimeOffset.UtcNow);
+        return new ReleaseDto
+        {
+            ReleaseId = release.ReleaseId,
+            Title = release.Title,
+            Indexer = release.Indexer,
+            SizeBytes = release.SizeBytes,
+            Quality = ToQualityDto(release.Quality),
+            Languages = release.Languages,
+            ReleaseGroup = release.ReleaseGroup,
+            AgeDays = ageDays ?? 0,
+            AgeKnown = ageDays.HasValue,
+            BeyondRetention = ageDays > retentionDays,
+            Grabs = release.Grabs,
+            Score = release.Score,
+            AddScoreToName = addScoreToName,
+            Rejected = release.Rejected,
+            RejectionReasons = release.RejectionReasons,
+            Health = release.Health.ToString().ToLowerInvariant(),
+        };
+    }
+
+    private static QualityDto ToQualityDto(QualityInfo quality) => new()
+    {
+        Resolution = quality.Resolution,
+        Source = quality.Source,
+        Codec = quality.Codec,
+        Hdr = quality.Hdr,
+        Audio = quality.Audio,
+        Edition = quality.Edition,
+        Proper = quality.Proper,
+        Repack = quality.Repack,
+    };
 }
 
 /// <summary>Parsed quality attributes of a release (BRIEF §6.2 / §7.1).</summary>
@@ -137,6 +177,8 @@ public sealed record DebugReleaseDto
     public required string Indexer { get; init; }
     public long SizeBytes { get; init; }
     public int AgeDays { get; init; }
+    public bool AgeKnown { get; init; }
+    public bool BeyondRetention { get; init; }
     public int Grabs { get; init; }
     public int Score { get; init; }
     public bool Rejected { get; init; }

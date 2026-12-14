@@ -58,6 +58,7 @@ public sealed partial class ViewerCatalogService(
     ReleaseEvaluator evaluator,
     Services.Diagnostics.UsenetSpeedTestService usenetSpeed,
     ResolvedFileStore resolvedFiles,
+    ProviderConfigService providers,
     TimeProvider time,
     ILogger<ViewerCatalogService> logger,
     IOptions<StreamarrOptions> options)
@@ -355,15 +356,18 @@ public sealed partial class ViewerCatalogService(
         ViewerEntity viewer, WorkKey key, bool refresh, bool cachedOnly, DeviceHints? device, PlayContext? play,
         IReadOnlyList<string>? audioLanguages, CancellationToken ct, BandwidthLegs? legs = null, bool allowEarly = false)
     {
-        if (await WorkReleasesAsync(viewer, key, refresh, cachedOnly, ct, allowEarly) is not { } work)
-            return CacheMiss(key);
+        var work = await WorkReleasesAsync(viewer, key, refresh, cachedOnly, ct, allowEarly);
+        var retentionDays = await providers.EffectiveRetentionDaysAsync(ct);
+        if (work is null)
+            return CacheMiss(key) with { RetentionDays = retentionDays };
         var lastPlayed = await LastPlayedAsync(viewer, key, work.Releases.Releases, ct);
-        var versions = MapVersions(viewer, key, work.Releases, work.Runtime, work.PackEpisodes, device, play, audioLanguages, lastPlayed, legs).Versions;
+        var versions = MapVersions(viewer, key, work.Releases, work.Runtime, work.PackEpisodes, device, play, audioLanguages, lastPlayed, legs, retentionDays: retentionDays).Versions;
         return new CatalogVersionsResponse
         {
             WorkId = key.WorkId,
             MediaType = MediaTypeOf(key),
             Versions = versions,
+            RetentionDays = retentionDays,
             CheckedAt = work.CheckedAt,
             FromCache = work.FromCache,
             Incomplete = work.Incomplete,
@@ -507,20 +511,37 @@ public sealed partial class ViewerCatalogService(
         }
 
         var local = LocalAvailability(viewer, key);
+        var retentionDays = await providers.EffectiveRetentionDaysAsync(ct);
         if (releases is not null)
         {
             var (versions, mergedInto) = MapVersions(viewer, key, releases, runtime, packEpisodes, null, play, audioLanguages,
-                await LastPlayedAsync(viewer, key, releases.Releases, ct), Legs(measuredBandwidthKbps));
+                await LastPlayedAsync(viewer, key, releases.Releases, ct), Legs(measuredBandwidthKbps), retentionDays: retentionDays);
             var kept = mergedInto.GetValueOrDefault(releaseId, releaseId);
             if (versions.FirstOrDefault(v => v.ReleaseId == kept) is { } ranked)
-                return kept == releaseId ? ranked : ranked with { ReleaseId = releaseId, Local = local.GetValueOrDefault(releaseId) };
+            {
+                if (kept == releaseId)
+                    return ranked;
+
+                var copy = releases.Releases.First(r => r.Release.ReleaseId == releaseId).Release;
+                var ageDays = copy.GetAgeDays(time.GetUtcNow());
+                var beyondRetention = ageDays > retentionDays;
+                return ranked with
+                {
+                    ReleaseId = releaseId,
+                    Local = local.GetValueOrDefault(releaseId),
+                    AgeDays = ageDays ?? 0,
+                    AgeKnown = ageDays.HasValue,
+                    BeyondRetention = beyondRetention,
+                    RetentionDays = beyondRetention ? retentionDays : null,
+                };
+            }
         }
         if (releaseStore.Get(releaseId, key.WorkId) is not { } registered)
             return null;
         var parsed = ReleaseParser.Parse(registered.Release.Title);
         var estimated = VersionMapper.EstimatedKbps(registered.Release.SizeBytes, runtime, VersionMapper.IsSeasonPack(parsed) ? packEpisodes : 1);
         return VersionMapper.Map(registered.Release, parsed, 0, healthCache.Get(releaseId) ?? registered.Release.Health,
-            local.GetValueOrDefault(releaseId), estimated, null);
+            local.GetValueOrDefault(releaseId), estimated, null, time.GetUtcNow(), retentionDays);
     }
 
     /// <summary>The device order of the work's versions, copies of one release merged (<c>MergedInto</c>: copy id → listed id).</summary>
@@ -528,7 +549,7 @@ public sealed partial class ViewerCatalogService(
     private (List<VersionDto> Versions, Dictionary<string, string> MergedInto) MapVersions(
         ViewerEntity viewer, WorkKey key, VersionList releases, int? runtime, int packEpisodes,
         DeviceHints? device, PlayContext? play, IReadOnlyList<string>? audioLanguages, LastPlayed? lastPlayed = null, BandwidthLegs? legs = null,
-        Dictionary<string, OfflinePrediction>? offline = null)
+        Dictionary<string, OfflinePrediction>? offline = null, int? retentionDays = null)
     {
         var local = LocalAvailability(viewer, key);
         var ranking = rankingProfiles.ForViewer(viewer, key.Kind == WorkKind.Movie ? MediaType.Movie : MediaType.Tv);
@@ -538,6 +559,7 @@ public sealed partial class ViewerCatalogService(
         var affinity = ViewerReleaseAffinity.Points(
             lastPlayed?.Title, ranked.Select(r => (r.Release.Title, ViewerAudioLanguages.LanguagePoints(r.Parsed.Languages, profile, ranking.Profile))).ToList());
         var versions = new List<(VersionDto Version, string? Class, int Score)>(ranked.Count);
+        var now = time.GetUtcNow();
         foreach (var (release, parsed, health, score) in ranked)
         {
             var estimated = VersionMapper.EstimatedKbps(release.SizeBytes, runtime, VersionMapper.IsSeasonPack(parsed) ? packEpisodes : 1);
@@ -552,7 +574,7 @@ public sealed partial class ViewerCatalogService(
             var localState = local.GetValueOrDefault(release.ReleaseId);
             var transcodes = (playClass ?? prediction?.Method) == PlayClass.Transcode;
             var fit = ViewerBandwidthFit.Evaluate(estimated, localState, transcodes, legs ?? BandwidthLegs.None);
-            var version = VersionMapper.Map(release, parsed, versions.Count + 1, health, localState, estimated, prediction)
+            var version = VersionMapper.Map(release, parsed, versions.Count + 1, health, localState, estimated, prediction, now, retentionDays)
                 with
                 {
                     Affinity = points >= ViewerReleaseAffinity.VariantBonus,

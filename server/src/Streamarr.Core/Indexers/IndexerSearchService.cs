@@ -361,6 +361,7 @@ public sealed class IndexerSearchService(
             SizeBytes = item.SizeBytes,
             Grabs = item.Grabs,
             AgeDays = ageDays,
+            PostedAt = postedAt,
             NzbUrl = item.NzbUrl,
         };
     }

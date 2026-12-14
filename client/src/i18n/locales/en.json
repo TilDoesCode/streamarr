@@ -1843,6 +1843,10 @@
       "degraded": "Degraded"
     },
     "bitrate": "≈ {mbps, number, ::.#} Mbit/s",
+    "retention": {
+      "label": "Beyond retention",
+      "description": "Older than your providers’ retention ({days, plural, one {# day} other {# days}})"
+    },
     "age": "{days, plural, =0 {Today} one {# day old} other {# days old}}",
     "method": {
       "direct": "Direct play",

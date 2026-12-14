@@ -74,6 +74,51 @@ public sealed class ViewerVersionRankingTests(ViewerCatalogFactory factory) : IC
         Assert.False(body.GetProperty("cacheMiss").GetBoolean());
     }
 
+    [Fact]
+    public async Task CachedVersions_ReevaluateRetentionAfterProviderEdit()
+    {
+        using var viewer = await ViewerAsync("retention");
+        var before = await OkAsync(viewer, Languages);
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("retentionDays").ValueKind);
+        var age = before.GetProperty("versions")[0].GetProperty("ageDays").GetInt32();
+        Assert.True(age > 1);
+
+        const string configUrl = "/api/v1/config/providers";
+        const string name = "retention-provider";
+        const string host = "news.example";
+        using var create = await _admin.PostAsJsonAsync(configUrl, new { name, host, retentionDays = age });
+        create.EnsureSuccessStatusCode();
+        var provider = (await create.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+        try
+        {
+            var boundary = await OkAsync(viewer, Languages);
+            Assert.True(boundary.GetProperty("fromCache").GetBoolean());
+            Assert.Equal(age, boundary.GetProperty("retentionDays").GetInt32());
+            Assert.False(boundary.GetProperty("versions")[0].GetProperty("beyondRetention").GetBoolean());
+
+            using var update = await _admin.PutAsJsonAsync($"{configUrl}/{provider}", new { name, host, retentionDays = age - 1 });
+            update.EnsureSuccessStatusCode();
+            var after = await OkAsync(viewer, Languages);
+            Assert.True(after.GetProperty("fromCache").GetBoolean());
+            Assert.Equal(age - 1, after.GetProperty("retentionDays").GetInt32());
+            var flagged = after.GetProperty("versions")[0];
+            Assert.True(flagged.GetProperty("ageKnown").GetBoolean());
+            Assert.True(flagged.GetProperty("beyondRetention").GetBoolean());
+            Assert.Equal(age - 1, flagged.GetProperty("retentionDays").GetInt32());
+
+            factory.Clock.Advance(TimeSpan.FromSeconds(601));
+            var stale = await OkAsync(viewer, Languages);
+            Assert.True(stale.GetProperty("fromCache").GetBoolean());
+            Assert.True(stale.GetProperty("stale").GetBoolean());
+            Assert.Equal(age - 1, stale.GetProperty("retentionDays").GetInt32());
+            Assert.True(stale.GetProperty("versions")[0].GetProperty("beyondRetention").GetBoolean());
+        }
+        finally
+        {
+            await _admin.DeleteAsync($"{configUrl}/{provider}");
+        }
+    }
+
     [Theory]
     [InlineData("de-DE,de;q=0.9,en;q=0.8")]
     [InlineData("de")]

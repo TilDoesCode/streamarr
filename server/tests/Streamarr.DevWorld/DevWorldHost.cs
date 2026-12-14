@@ -10,6 +10,7 @@ namespace Streamarr.DevWorld;
 /// <summary>Wires the real Core Server to the mock Usenet and the canned indexer/TMDB (shared by Program and tests).</summary>
 public static class DevWorldHost
 {
+    public const int NntpRetentionDays = 1_000;
     public const string NntpProviderName = "devworld-nntp";
 
     public static MockNntpServer CreateNntp(PublicationStore store)
@@ -70,6 +71,7 @@ public static class DevWorldHost
             ["Streamarr:Providers:0:Username"] = nntp.Username,
             ["Streamarr:Providers:0:Password"] = nntp.Password,
             ["Streamarr:Providers:0:MaxConnections"] = "12",
+            ["Streamarr:Providers:0:RetentionDays"] = NntpRetentionDays.ToString(),
             ["Streamarr:PreDownload:CachePath"] = State("predownload"),
             ["Streamarr:Repair:WorkspacePath"] = State("repair"),
             ["Streamarr:Repair:ProgressiveEnabled"] = "true",

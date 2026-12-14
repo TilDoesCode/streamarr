@@ -5,12 +5,13 @@ import { Platform, View } from 'react-native';
 import { useAudioLanguages } from '@/browse/queries';
 import {
   reasonTexts,
+  retentionDescription,
   versionDetails,
   versionFormats,
   versionHeadline,
   versionLanguages,
 } from '@/browse/version-format';
-import { CardSurface, LanguagePill, Pill } from '@/browse/version-panel';
+import { CardSurface, LanguagePill, Pill, VersionRetentionPill } from '@/browse/version-panel';
 import { Focusable, FocusLift, useInitialFocus } from '@/components/focus';
 import { CircleAlert, CircleCheck, Circle, HardDrive } from '@/components/icons';
 import { SPEC_TONES } from '@/components/spec';
@@ -157,6 +158,7 @@ export function CandidateCard({
         t('versions.audioLanguages', { languages: languages ?? t('versions.languageUnknown') }),
         formats.join(' · '),
         sizeText,
+        retentionDescription(version, t),
         candidate.recommended ? t('media.recommended') : null,
         onDevice ? t('downloads.detail.onDevice') : null,
         t(
@@ -200,6 +202,7 @@ export function CandidateCard({
                 }}>
                 {headline}
               </Text>
+              <VersionRetentionPill version={version} />
               {onDevice ? (
                 <Pill
                   testID={`${testID}-on-device`}

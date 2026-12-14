@@ -19774,6 +19774,12 @@
             "description": "Ranked best first; only versions the server would play (rejected and known-dead ones are left out).",
             "nullable": true
           },
+          "retentionDays": {
+            "type": "integer",
+            "description": "Longest advertised retention across enabled providers; null when unknown.",
+            "format": "int32",
+            "nullable": true
+          },
           "checkedAt": {
             "type": "string",
             "format": "date-time"
@@ -20110,6 +20116,12 @@
           "ageDays": {
             "type": "integer",
             "format": "int32"
+          },
+          "ageKnown": {
+            "type": "boolean"
+          },
+          "beyondRetention": {
+            "type": "boolean"
           },
           "grabs": {
             "type": "integer",
@@ -24926,6 +24938,11 @@
             "type": "integer",
             "format": "int32"
           },
+          "retentionDays": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
           "priority": {
             "type": "integer",
             "format": "int32"
@@ -25154,6 +25171,12 @@
           },
           "maxConnections": {
             "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "retentionDays": {
+            "type": "integer",
+            "description": "Advertised retention in days. Omitted on update keeps the value; null clears it.",
             "format": "int32",
             "nullable": true
           },
@@ -25536,6 +25559,12 @@
           "ageDays": {
             "type": "integer",
             "format": "int32"
+          },
+          "ageKnown": {
+            "type": "boolean"
+          },
+          "beyondRetention": {
+            "type": "boolean"
           },
           "grabs": {
             "type": "integer",
@@ -29612,8 +29641,22 @@
           },
           "ageDays": {
             "type": "integer",
-            "description": "Days since the release was posted.",
+            "description": "Whole days since the release was posted; zero when the age is unknown.",
             "format": "int32"
+          },
+          "ageKnown": {
+            "type": "boolean",
+            "description": "Whether the age is known, including releases posted today."
+          },
+          "beyondRetention": {
+            "type": "boolean",
+            "description": "Whether the known age exceeds the longest advertised retention of all enabled providers."
+          },
+          "retentionDays": {
+            "type": "integer",
+            "description": "The retention in days that the version exceeds; null without a warning.",
+            "format": "int32",
+            "nullable": true
           },
           "health": {
             "type": "string",

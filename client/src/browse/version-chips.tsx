@@ -19,9 +19,11 @@ import {
   bestPicture,
   predictedMethod,
   reasonTexts,
+  retentionDescription,
   versionSpec,
   type PredictedMethod,
 } from '@/browse/version-format';
+import { RetentionTooltip } from '@/browse/version-panel';
 import { methodTone, SPEC_TONES } from '@/components/spec';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -40,7 +42,8 @@ import { colors, fonts } from '@/theme';
 /** Fixed block (1920 × 1080 points): gap to the buttons, chip row, gap, reason line. */
 export const CHIPS = { top: 22, row: 44, gap: 10, reason: 28, chipGap: 10 } as const;
 
-export type SpecChipKey = 'resolution' | 'hdr' | 'video' | 'audio' | 'source' | 'size';
+export type SpecChipKey =
+  'retention' | 'resolution' | 'hdr' | 'video' | 'audio' | 'source' | 'size';
 export type SpecChip = { key: SpecChipKey; label: string; muted?: boolean };
 
 // Chips name the short Dolby forms like release names do.
@@ -55,6 +58,8 @@ export function specChips(
 ): SpecChip[] {
   const spec = versionSpec(version);
   const chips: SpecChip[] = [];
+  if (version.beyondRetention)
+    chips.push({ key: 'retention', label: t('versions.retention.label') });
   if (spec?.resolution) chips.push({ key: 'resolution', label: spec.resolution });
   if (spec?.hdr) chips.push({ key: 'hdr', label: spec.hdr });
   if (version.videoCodec)
@@ -331,6 +336,7 @@ export function VersionChips({
   const markerWidth = marker ? t('versions.current').length * font(17, 11) * 0.56 + s(70) : 0;
   const widthOf = (chip: SpecChip) => chip.label.length * specSize * 0.62 + chipPad * 2 + 2;
   const chips = chipVersion ? specChips(chipVersion, t, format.fileSize) : [];
+  const retention = chipVersion ? retentionDescription(chipVersion, t) : undefined;
   const shown = chipVersion
     ? width
       ? fitChips(
@@ -360,7 +366,7 @@ export function VersionChips({
       ? t('versions.chips.label', {
           chips: [
             methodLabel,
-            ...shown.map((chip) => chip.label),
+            ...shown.map((chip) => (chip.key === 'retention' ? retention : chip.label)),
             ...(marker ? [t('versions.current')] : []),
           ].join(', '),
           reasons: allReasons
@@ -457,37 +463,45 @@ export function VersionChips({
               tipProps={tipProps}
               downloaded={onDevice}
             />
-            {shown.map((chip) => (
-              <View
-                key={chip.key}
-                testID={`${testID}-${chip.key}`}
-                style={{
-                  height: s(36),
-                  justifyContent: 'center',
-                  paddingHorizontal: chipPad,
-                  borderRadius: s(8),
-                  borderCurve: 'continuous',
-                  borderWidth: 1,
-                  borderColor: colors.glass.border,
-                  backgroundColor: SPEC_TONES.neutral.bg,
-                }}>
-                <Text
-                  variant="spec"
-                  numberOfLines={1}
-                  style={[
-                    {
-                      fontSize: specSize,
-                      lineHeight: specSize * 1.3,
-                      letterSpacing: s(0.6),
-                      color: chip.muted ? colors.foreground.muted : colors.foreground.DEFAULT,
-                    },
-                    // The source keeps the release's casing ("BluRay"), as in the versions sheet (Q2-06).
-                    chip.key === 'source' && { textTransform: 'none' },
-                  ]}>
-                  {chip.label}
-                </Text>
-              </View>
-            ))}
+            {shown.map((chip) => {
+              const warning = chip.key === 'retention';
+              return (
+                <RetentionTooltip key={chip.key} description={warning ? retention : undefined}>
+                  <View
+                    testID={`${testID}-${chip.key}`}
+                    style={{
+                      height: s(36),
+                      justifyContent: 'center',
+                      paddingHorizontal: chipPad,
+                      borderRadius: s(8),
+                      borderCurve: 'continuous',
+                      borderWidth: 1,
+                      borderColor: warning ? SPEC_TONES.bad.border : colors.glass.border,
+                      backgroundColor: warning ? SPEC_TONES.bad.bg : SPEC_TONES.neutral.bg,
+                    }}>
+                    <Text
+                      variant="spec"
+                      numberOfLines={1}
+                      style={[
+                        {
+                          fontSize: specSize,
+                          lineHeight: specSize * 1.3,
+                          letterSpacing: s(0.6),
+                          color: warning
+                            ? SPEC_TONES.bad.fg
+                            : chip.muted
+                              ? colors.foreground.muted
+                              : colors.foreground.DEFAULT,
+                        },
+                        // The source keeps the release's casing ("BluRay"), as in the versions sheet (Q2-06).
+                        chip.key === 'source' && { textTransform: 'none' },
+                      ]}>
+                      {chip.label}
+                    </Text>
+                  </View>
+                </RetentionTooltip>
+              );
+            })}
             {marker ? (
               <View
                 testID={`${testID}-last-played`}
