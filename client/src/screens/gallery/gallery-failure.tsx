@@ -37,7 +37,7 @@ export function GalleryFailureCard() {
             local={false}
             autoFocus
             reason={t('errors.reasonLabel', { reason: failure.params?.reason ?? '' })}
-            hint={hintText(pt, 'serverError')}
+            hint={hintText(pt, 'endedEarly', { time: '41:12', missing: '3:48' })}
             playback={null}
             states={FAILURE_SAMPLE.states}
             onAction={() => setOpen(false)}

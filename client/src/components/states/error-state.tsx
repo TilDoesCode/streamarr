@@ -5,7 +5,7 @@ import { describeError } from '@/api/error-text';
 import type { ErrorParams } from '@/api/errors';
 
 import { ActionRow, EmptyState } from '@/components/states/empty-state';
-import { Button } from '@/components/ui/button';
+import { Button, type ButtonSize } from '@/components/ui/button';
 import { colors } from '@/theme';
 
 export type ErrorAction =
@@ -89,10 +89,12 @@ function ErrorButtons({
   actions,
   onAction,
   autoFocus,
+  size,
 }: {
   actions: readonly ErrorAction[];
   onAction: (action: ErrorAction) => void;
   autoFocus: boolean;
+  size?: ButtonSize;
 }) {
   const { t } = useTranslation();
   return actions.map((action, index) => (
@@ -101,6 +103,7 @@ function ErrorButtons({
       testID={`error-action-${action}`}
       label={t(`errors.actions.${action}`)}
       variant={index === 0 ? 'primary' : 'secondary'}
+      size={size}
       hasTVPreferredFocus={autoFocus && index === 0}
       onPress={() => onAction(action)}
     />
@@ -112,16 +115,23 @@ export function ErrorActions({
   actions,
   onAction,
   autoFocus = false,
+  size,
+  column = false,
   testID,
 }: {
   actions: readonly ErrorAction[];
   onAction: (action: ErrorAction) => void;
   autoFocus?: boolean;
+  size?: ButtonSize;
+  /** One button per line, as wide as the row (a side column next to a scrolling text). */
+  column?: boolean;
   testID?: string;
 }) {
   return (
-    <ActionRow testID={testID}>
-      <ErrorButtons actions={actions} onAction={onAction} autoFocus={autoFocus} />
+    <ActionRow
+      testID={testID}
+      style={column ? { flexDirection: 'column', alignItems: 'stretch' } : undefined}>
+      <ErrorButtons actions={actions} onAction={onAction} autoFocus={autoFocus} size={size} />
     </ActionRow>
   );
 }

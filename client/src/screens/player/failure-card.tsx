@@ -61,7 +61,9 @@ export function FailureCard({
   const pad = large ? s(40) : design.space.sm;
   const frame = failureCardFrame({ large, window: design.window, insets, s, pad });
   const tight = frame.tight;
-  const width = Math.min(frame.maxWidth, large ? s(900) : design.px(560));
+  // A short, wide window (a phone in landscape): the actions stand in a column beside the scrolling cause.
+  const side = tight && frame.maxWidth > frame.maxHeight * 1.3;
+  const width = Math.min(frame.maxWidth, large ? s(900) : design.px(side ? 720 : 560));
   const [open, setOpen] = useState(false);
   const scroll = useRef<ScrollView>(null);
   const playbackOutage = usePlaybackOutage();
@@ -96,94 +98,117 @@ export function FailureCard({
         testID="play-error-card"
         compact={tight}
         frame={{ width, maxHeight: frame.maxHeight }}>
-        <ScrollView
-          ref={scroll}
-          testID="play-error-body"
-          style={{ alignSelf: 'stretch', flexGrow: 0, flexShrink: 1 }}
-          contentContainerStyle={{
-            alignItems: 'center',
-            gap: tight ? design.space.sm : design.space.md,
+        <View
+          style={{
+            flexDirection: side ? 'row' : 'column',
+            alignSelf: 'stretch',
+            flexShrink: 1,
+            gap: side ? design.space.lg : tight ? design.space.sm : design.space.lg,
           }}>
-          <View style={{ gap: design.space.xs, alignItems: 'center' }}>
-            <Text variant="overline" tone="muted">
-              {pt('stepper.failed')}
-            </Text>
-            {title ? <PlayerCardTitle>{title}</PlayerCardTitle> : null}
-          </View>
-          <ErrorState
-            testID="play-error"
-            compact
-            dense={tight}
-            code={code}
-            params={failure?.params}
-            status={failure?.status}
-            title={outage?.title}
-            message={outage?.message}
-            actions={[]}
-          />
-          {outage || local ? null : <ServiceStatusLine testID="play-error-service" />}
-          {summary ? (
-            <Text
-              testID="play-error-reason"
-              variant="callout"
-              tone="muted"
-              numberOfLines={tight ? 2 : 3}
-              style={{ textAlign: 'center' }}>
-              {summary.summary}
-            </Text>
-          ) : null}
-          {hint && !outage ? (
-            <Text
-              testID="play-error-hint"
-              variant="callout"
-              numberOfLines={tight ? 2 : 3}
-              style={{ textAlign: 'center' }}>
-              {hint}
-            </Text>
-          ) : null}
-          {tried.length ? <RecoveryLog tried={tried} limit={limit} /> : null}
-          {hasDetails ? (
-            <Button
-              testID="play-error-details-toggle"
-              variant="ghost"
-              size="sm"
-              icon={open ? ChevronUp : ChevronDown}
-              label={pt('stepper.details.toggle')}
-              accessibilityLabel={pt(open ? 'stepper.details.hide' : 'stepper.details.show')}
-              accessibilityState={{ expanded: open }}
-              onPress={() => setOpen((value) => !value)}
-            />
-          ) : null}
-          {open ? (
-            <View
-              testID="play-error-details"
-              style={{ alignSelf: 'stretch', gap: design.space.md }}
-              onLayout={(event) => {
-                if (!design.isTV)
-                  scroll.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: true });
-              }}>
-              {states.length ? (
-                <DetailBlock label={pt('stepper.details.steps')} testID="play-error-details-steps">
-                  <StartStepper playback={playback} states={states} failed />
-                </DetailBlock>
-              ) : null}
-              {tried.length > limit ? (
-                <DetailBlock testID="play-error-details-tried-stop">
-                  <RecoveryLog tried={tried} testID="play-error-details-tried" />
-                </DetailBlock>
-              ) : null}
-              {technical ? (
-                <TechnicalText text={technical} label={pt('stepper.details.message')} />
-              ) : null}
+          <ScrollView
+            ref={scroll}
+            testID="play-error-body"
+            style={{
+              alignSelf: 'stretch',
+              flexGrow: side ? 1 : 0,
+              flexShrink: 1,
+              flexBasis: side ? 0 : 'auto',
+            }}
+            contentContainerStyle={{
+              alignItems: 'center',
+              gap: tight ? design.space.sm : design.space.md,
+            }}>
+            <View style={{ gap: design.space.xs, alignItems: 'center' }}>
+              <Text variant="overline" tone="muted">
+                {pt('stepper.failed')}
+              </Text>
+              {title ? <PlayerCardTitle>{title}</PlayerCardTitle> : null}
             </View>
-          ) : null}
-        </ScrollView>
-        <ErrorActions
-          testID="play-error-actions"
-          actions={buttons}
-          onAction={onAction}
-          autoFocus={autoFocus}
-        />
+            <ErrorState
+              testID="play-error"
+              compact
+              dense={tight}
+              code={code}
+              params={failure?.params}
+              status={failure?.status}
+              title={outage?.title}
+              message={outage?.message}
+              actions={[]}
+            />
+            {outage || local ? null : <ServiceStatusLine testID="play-error-service" />}
+            {summary ? (
+              <Text
+                testID="play-error-reason"
+                variant="callout"
+                tone="muted"
+                numberOfLines={tight ? 2 : 3}
+                style={{ textAlign: 'center' }}>
+                {summary.summary}
+              </Text>
+            ) : null}
+            {hint && !outage ? (
+              <Text
+                testID="play-error-hint"
+                variant="callout"
+                numberOfLines={tight ? 2 : 3}
+                style={{ textAlign: 'center' }}>
+                {hint}
+              </Text>
+            ) : null}
+            {tried.length ? <RecoveryLog tried={tried} limit={limit} /> : null}
+            {hasDetails ? (
+              <Button
+                testID="play-error-details-toggle"
+                variant="ghost"
+                size="sm"
+                icon={open ? ChevronUp : ChevronDown}
+                label={pt('stepper.details.toggle')}
+                accessibilityLabel={pt(open ? 'stepper.details.hide' : 'stepper.details.show')}
+                accessibilityState={{ expanded: open }}
+                onPress={() => setOpen((value) => !value)}
+              />
+            ) : null}
+            {open ? (
+              <View
+                testID="play-error-details"
+                style={{ alignSelf: 'stretch', gap: design.space.md }}
+                onLayout={(event) => {
+                  if (!design.isTV)
+                    scroll.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: true });
+                }}>
+                {states.length ? (
+                  <DetailBlock
+                    label={pt('stepper.details.steps')}
+                    testID="play-error-details-steps">
+                    <StartStepper playback={playback} states={states} failed />
+                  </DetailBlock>
+                ) : null}
+                {tried.length > limit ? (
+                  <DetailBlock testID="play-error-details-tried-stop">
+                    <RecoveryLog tried={tried} testID="play-error-details-tried" />
+                  </DetailBlock>
+                ) : null}
+                {technical ? (
+                  <TechnicalText text={technical} label={pt('stepper.details.message')} />
+                ) : null}
+              </View>
+            ) : null}
+          </ScrollView>
+          <ScrollView
+            testID="play-error-actions-scroll"
+            style={{ flexGrow: 0, flexShrink: side ? 1 : 0, width: side ? '38%' : undefined }}
+            contentContainerStyle={{ justifyContent: 'center', flexGrow: 1 }}
+            scrollEnabled={side}>
+            <ErrorActions
+              testID="play-error-actions"
+              actions={buttons}
+              onAction={onAction}
+              autoFocus={autoFocus}
+              size={tight ? 'sm' : undefined}
+              column={side}
+            />
+          </ScrollView>
+        </View>
       </PlayerCard>
     </View>
   );
