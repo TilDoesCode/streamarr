@@ -510,7 +510,23 @@ public sealed partial class ViewerCatalogService(
                 await LastPlayedAsync(viewer, key, releases.Releases, ct), Legs(measuredBandwidthKbps), retentionDays: retentionDays);
             var kept = mergedInto.GetValueOrDefault(releaseId, releaseId);
             if (versions.FirstOrDefault(v => v.ReleaseId == kept) is { } ranked)
-                return kept == releaseId ? ranked : ranked with { ReleaseId = releaseId, Local = local.GetValueOrDefault(releaseId) };
+            {
+                if (kept == releaseId)
+                    return ranked;
+
+                var copy = releases.Releases.First(r => r.Release.ReleaseId == releaseId).Release;
+                var ageDays = copy.GetAgeDays(time.GetUtcNow());
+                var beyondRetention = ageDays > retentionDays;
+                return ranked with
+                {
+                    ReleaseId = releaseId,
+                    Local = local.GetValueOrDefault(releaseId),
+                    AgeDays = ageDays ?? 0,
+                    AgeKnown = ageDays.HasValue,
+                    BeyondRetention = beyondRetention,
+                    RetentionDays = beyondRetention ? retentionDays : null,
+                };
+            }
         }
         if (releaseStore.Get(releaseId, key.WorkId) is not { } registered)
             return null;
