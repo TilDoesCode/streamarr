@@ -54,3 +54,16 @@ Metro 8087. Own simulator `sa-playerux-sim`.
   fingerprint runtime version per request (12–25 s here). Workaround for this session only (not committed): a
   local `runtimeVersion: process.env.PLAYERUX_LOCAL_RUNTIME ?? { policy: 'fingerprint' }` in app.config.ts with the
   value printed by the manifest. Simulator keyboard is German: type `>` to get `:` in URLs.
+- iPhone landscape player (sim, real controller with an injected extreme failure via the debugger — Dev World faults
+  were recovered by the ladder every time): before the route's own `SafeAreaProvider` the card had only 287 pt of
+  402 and clipped "Zurück"; the insets in the landscape modal were the portrait root's (`top 62, bottom 34,
+  left/right 0`, read from the provider values). Now `left/right 62, bottom 20`; all six actions fit, Details opens
+  and scrolls the body only. No status bar, home indicator auto-hidden after idle (iPhone landscape hides the status
+  bar by itself, so the visible chrome there was the home indicator).
+- iPad (`sa-playerux-ipad`, iPad Air 11" M3, iOS 27, dev build): status bar still visible in the player although the
+  `RNSModalScreen` has `statusBarHidden: true` and `homeIndicatorHidden: true` (checked on the fiber). Same on iPhone
+  portrait when forcing `statusBarHidden` on the tabs screen. Native hierarchy: in the dev client the whole RN app is
+  presented by `EXDevLauncher` (`DevLauncherWrapperView` in a `UITransitionView`) and `EXDevMenu.DevMenuFABWindow`
+  is a full-screen window on top; screens' status bar forwarding (`UIViewController+RNScreens` → last child
+  conforming to `RNSViewControllerDelegate`) cannot reach through the launcher's wrapper. Hiding the Tools button did
+  not change it. → verifying with a Release simulator build (no dev launcher).
