@@ -219,6 +219,64 @@ public sealed class ConfigApiTests : IClassFixture<ConfigApiTests.Factory>
     }
 
     [Fact]
+    public async Task ProviderRetention_UsesTheLongestEnabledProvider_IncludingBackup()
+    {
+        using var client = Client();
+        const string url = "/api/v1/config/providers";
+        const string host = "news.example";
+        var config = _factory.Services.GetRequiredService<ProviderConfigService>();
+        var ids = new List<string>();
+        try
+        {
+            Assert.Null(await config.EffectiveRetentionDaysAsync(default));
+            foreach (var invalid in new[] { 0, 20_001 })
+            {
+                using var response = await client.PostAsJsonAsync(url, new { name = "invalid", host, retentionDays = invalid });
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            }
+
+            await Add(new { name = "retention-primary", host, retentionDays = 1_000 });
+            Assert.Equal(1_000, await config.EffectiveRetentionDaysAsync(default));
+            var backup = await Add(new { name = "retention-backup", host, retentionDays = 2_000, isBackupOnly = true });
+            Assert.Equal(2_000, await config.EffectiveRetentionDaysAsync(default));
+            var unknown = await Add(new { name = "retention-unknown", host, enabled = false });
+            Assert.Equal(2_000, await config.EffectiveRetentionDaysAsync(default));
+
+            using var enable = await client.PutAsJsonAsync($"{url}/{unknown}", new { name = "retention-unknown", host, enabled = true });
+            enable.EnsureSuccessStatusCode();
+            Assert.Null(await config.EffectiveRetentionDaysAsync(default));
+            using var delete = await client.DeleteAsync($"{url}/{unknown}");
+            delete.EnsureSuccessStatusCode();
+            Assert.Equal(2_000, await config.EffectiveRetentionDaysAsync(default));
+
+            using var omit = await client.PutAsJsonAsync($"{url}/{backup}", new { name = "retention-backup", host });
+            omit.EnsureSuccessStatusCode();
+            Assert.Equal(2_000, (await omit.Content.ReadFromJsonAsync<ProviderResponse>())!.RetentionDays);
+            using var clear = await client.PutAsJsonAsync($"{url}/{backup}", new { name = "retention-backup", host, retentionDays = (int?)null });
+            clear.EnsureSuccessStatusCode();
+            Assert.Null((await clear.Content.ReadFromJsonAsync<ProviderResponse>())!.RetentionDays);
+            Assert.Null(await config.EffectiveRetentionDaysAsync(default));
+            using var disable = await client.PutAsJsonAsync($"{url}/{backup}", new { name = "retention-backup", host, enabled = false });
+            disable.EnsureSuccessStatusCode();
+            Assert.Equal(1_000, await config.EffectiveRetentionDaysAsync(default));
+        }
+        finally
+        {
+            foreach (var id in ids)
+                await client.DeleteAsync($"{url}/{id}");
+        }
+
+        async Task<string> Add(object body)
+        {
+            using var response = await client.PostAsJsonAsync(url, body);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var id = (await response.Content.ReadFromJsonAsync<ProviderResponse>())!.Id;
+            ids.Add(id);
+            return id;
+        }
+    }
+
+    [Fact]
     public async Task ProviderAndIndexer_Reorder_IsTransactionalAndContiguous()
     {
         using var client = Client();

@@ -61,7 +61,7 @@ public sealed class ReleaseAvailabilityController(
                 State = local.Availability.State,
                 Release = local.Registration is null
                     ? null
-                    : SearchController.ToReleaseDto(
+                    : ReleaseDto.From(
                         local.Registration.Release,
                         addReleaseScoreToName),
             })

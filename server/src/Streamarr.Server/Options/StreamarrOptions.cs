@@ -468,6 +468,7 @@ public sealed class UsenetProviderOptions
     public string Password { get; set; } = string.Empty;
     public int MaxConnections { get; set; } = 10;
     public int Priority { get; set; }
+    public int? RetentionDays { get; set; }
     public UsenetProviderType Type { get; set; } = UsenetProviderType.Pooled;
 
     /// <summary>Tunnel the provider is routed through; null = direct. The server attaches the live route at pool build time.</summary>

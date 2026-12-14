@@ -78,6 +78,7 @@ public sealed class StreamarrDbInitializer(
                     Username = p.Username,
                     PasswordEncrypted = protector.Protect(p.Password),
                     MaxConnections = p.MaxConnections,
+                    RetentionDays = p.RetentionDays,
                     Priority = p.Priority,
                     Enabled = p.Type != Usenet.Models.UsenetProviderType.Disabled,
                     IsBackupOnly = p.Type == Usenet.Models.UsenetProviderType.BackupOnly,

@@ -215,6 +215,8 @@ public class ProvidersController(
             return ErrorResponse.Of("invalid_provider", "'port' must be between 1 and 65535.");
         if (write.MaxConnections is < 1 or > 100)
             return ErrorResponse.Of("invalid_provider", "'maxConnections' must be between 1 and 100.");
+        if (write.RetentionDays is < 1 or > 20_000)
+            return ErrorResponse.Of("invalid_provider", "'retentionDays' must be between 1 and 20000.");
         if (write.Priority is < 0 or > 100_000)
             return ErrorResponse.Of("invalid_provider", "'priority' must be between 0 and 100000.");
         if (write.TunnelId is { Length: > 128 } || Options.StreamarrOptionsValidator.ContainsControl(write.TunnelId))
