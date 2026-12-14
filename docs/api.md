@@ -1615,15 +1615,13 @@ ranking is the normal search ranking (the ranker score of the default quality pr
   failed requests also uses `incomplete: true` and is cached briefly. When supplied,
   `retryAfterSeconds` tells a client when to request a newer list. Pagination and result limits
   bound the candidate set before the available versions are ranked. An all-failed settled search
-  without releases returns `503 search_temporarily_unavailable`; a saturated search gate returns
+  without releases returns `503 search_temporarily_unavailable`. A saturated search gate returns
   `429 capacity_reached`. See [viewer version settings](configuration.md#viewer-version-lists).
 - **Cache only:** `?cachedOnly=true` never searches the indexers (for screens that must not wait, such as
   the home hero). A cached list within the hard age limit is ranked for the request and returned
-  with `fromCache: true`; without
-  one the answer is `200` with `versions: []`, `cacheMiss: true` and `checkedAt` = now, and the spec
-  warm-up looks the title up in the background (when enabled, once per cooldown) so a later request
-  finds it. `refresh` is ignored; the age gate and the TMDB lookup still apply. `cacheMiss` is `false`
-  otherwise.
+  with `fromCache: true`. On a miss the answer is `200` with `versions: []`, `cacheMiss: true` and
+  `checkedAt` = now. When enabled, spec warm-up looks up the title in the background once per
+  cooldown. `cachedOnly` ignores `refresh` and still applies the age gate and TMDB lookup.
 - **Bitrate fit:** `?measuredBandwidthKbps=N` (the device's own speed test result, 1 … 100 000 000; the apps send it
   only when it is at most 7 days old) adds `bandwidthFit` per version together with the server's last ok Usenet test
   (also at most 7 days old): `ok` when `estimatedBitrateKbps` × 1.3 fits the slower relevant leg, `tight` when only
