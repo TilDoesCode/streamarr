@@ -18,6 +18,16 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "0.23.0",
+          "buildVersion": "8",
+          "date": "2026-12-14T23:36:52.178Z",
+          "localizedDescription": "Streamarr v0.23.0. Changes https://github.com/TilDoesCode/streamarr/releases/tag/v0.23.0",
+          "downloadURL": "https://github.com/TilDoesCode/streamarr/releases/download/v0.23.0/streamarr-ios-0.23.0.ipa",
+          "size": 37164683,
+          "minOSVersion": "16.4",
+          "runtimeVersion": "e47ee3f39b609d9e1599a43945e91bc72bbe7844"
+        },
+        {
           "version": "0.22.1",
           "buildVersion": "7",
           "date": "2026-11-28T21:35:25.180Z",
