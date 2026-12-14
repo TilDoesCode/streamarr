@@ -82,7 +82,14 @@ Removed duplication: app version (About + App updates), server name/address (acc
   service-status-settings, local-server settings-entry, focus-gap-rows, i18n, app-update, offline, navigation — green.
   `offline-shell-change-password` timed out once at 5 s while the machine was at ~0 % idle CPU (6 agents); passes alone
   twice, unrelated.
-- Full suite: see "Full jest" below.
+- Full suite (`npx jest --maxWorkers=4`, machine at ~0 % idle CPU): first run 304/314 suites; the settings-structure
+  failures in other files (`screens.test` "Settings account", `downloads-screen` "Settings → Downloads",
+  `profile-downloads*` sign-out, `download-links`) were updated to open the category pages; rerun of every failed suite:
+  all green except `connectivity/progress-sync.test.tsx` and `player/progress-sync.test.ts` (1 test each), which fail
+  identically at the branch point `f2f14804` (fixtures dated 2026-11-01 are now older than the queue keeps —
+  pre-existing, not settings), plus timing-only flakes under load (`age-verdict`, `offline-shell-change-password`,
+  `onboarding` sign-in at 5 s) that pass when run alone.
+- Final: typecheck 0, lint 0, settings + navigation + i18n + service-status suites 84/84.
 - Web (Chromium via Argent `chromium-cdp-9371` + a CDP viewport script): desktop 1440 and phone 390 widths, de + en;
   in-app back returns to the overview; language switch updates summaries live.
 - Android TV: AVD `Streamarr_GoogleTV_1080p` booted **read-only** on port 5590 (`emulator -read-only -no-snapshot-save`,
@@ -109,3 +116,6 @@ Screenshots (`docs/client/screenshots/SETTINGS/`):
   `service-status-settings.test.tsx` (outage → summary "Usenet provider outage" + dot on the Playback row and entry).
 - Light theme does not exist in the app (see Decisions).
 - `/settings/profile` and the security form pages are reachable by URL on TV too; they render but are not linked there.
+- Pre-existing failing tests on main: `progress-sync` (connectivity + player), date-dependent fixtures.
+- Opened by URL, a form page sits on top of the overview (`initialRouteName: 'settings'`), so Done returns to
+  `/settings`; without any history it replaces to `/settings/account`.
