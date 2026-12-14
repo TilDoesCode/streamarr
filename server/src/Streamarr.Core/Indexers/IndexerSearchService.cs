@@ -39,7 +39,7 @@ public sealed class IndexerSearchService(
         var effectiveQuery = query.Limit is null
             ? query with { Limit = options.DefaultLimit }
             : query;
-        var cacheKey = effectiveQuery.CacheKey();
+        var cacheKey = effectiveQuery.CacheKey() + (query.Limit is null ? "|default-limit" : "");
         if (cache.TryGet(cacheKey, out var cached))
         {
             _logger.LogDebug("Search cache hit");
@@ -194,8 +194,6 @@ public sealed class IndexerSearchService(
                     continue;
                 }
 
-                if (response.Offset is { } reported && reported != offsets[i])
-                    continue;
                 Add(offsets[i], response, publishPage: false);
                 total = response.Total ?? total;
             }
@@ -236,8 +234,7 @@ public sealed class IndexerSearchService(
                 try
                 {
                     var response = await client.SearchAsync(indexer, query, timeout.Token);
-                    if (response.Offset is null || response.Offset == query.Offset)
-                        publish?.Invoke(response);
+                    publish?.Invoke(response);
                     return new Page(response, IndexerOutcomeStatus.Succeeded);
                 }
                 catch (NewznabRequestException error) when (error.RateLimited)

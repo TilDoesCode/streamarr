@@ -62,7 +62,7 @@ public class IndexerSearchServiceTests
                 await offsetTwoStarted.Task.WaitAsync(ct);
             if (query.Offset == 4)
                 offsetTwoStarted.SetResult();
-            return Feed(query.Offset, 6, query.Offset switch { 0 => [0, 1], 2 => [1, 3], _ => [4, 5] });
+            return Feed(6, query.Offset switch { 0 => [0, 1], 2 => [1, 3], _ => [4, 5] });
         });
         var options = new IndexerSearchOptions { PerIndexerPageConcurrency = 2, PerIndexerRateLimitMilliseconds = 0 };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -83,7 +83,7 @@ public class IndexerSearchServiceTests
             var attempts = requests.AddOrUpdate(query.Offset, 1, (_, count) => count + 1);
             if (query.Offset == 2 && (!recovers || attempts == 1))
                 throw new NewznabRequestException("Temporary failure");
-            return Task.FromResult(Feed(query.Offset, 6, [query.Offset, query.Offset + 1]));
+            return Task.FromResult(Feed(6, [query.Offset, query.Offset + 1]));
         });
         var options = new IndexerSearchOptions
         {
@@ -111,7 +111,7 @@ public class IndexerSearchServiceTests
         {
             offsets.Add(query.Offset);
             var total = query.Offset == 0 ? initial : updated;
-            return Task.FromResult(Feed(query.Offset, total,
+            return Task.FromResult(Feed(total,
                 Enumerable.Range(query.Offset, Math.Clamp(total - query.Offset, 0, 2)).ToArray()));
         });
         var options = new IndexerSearchOptions { PerIndexerPageConcurrency = 2, PerIndexerRateLimitMilliseconds = 0 };
@@ -128,7 +128,7 @@ public class IndexerSearchServiceTests
         var client = new PagingClient((query, _) =>
         {
             offsets.Add(query.Offset);
-            return Task.FromResult(Feed(query.Offset, int.MaxValue, [query.Offset]));
+            return Task.FromResult(Feed(int.MaxValue, [query.Offset]));
         });
         var result = await Service(client, [NewznabFixtures.Indexer("Alpha")]).SearchAsync(Query, default);
 
@@ -160,10 +160,9 @@ public class IndexerSearchServiceTests
         Assert.Equal(2, handler.Requests.Count);
     }
 
-    private static NewznabSearchResponse Feed(int offset, int total, int[] items)
+    private static NewznabSearchResponse Feed(int total, int[] items)
         => new()
         {
-            Offset = offset,
             Total = total,
             Items = items.Select(i => FakeNewznabClient.Item(i.ToString(), 1000 + i, i.ToString())).ToArray(),
         };
