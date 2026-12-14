@@ -1,4 +1,4 @@
-import { type Ref } from 'react';
+import { createElement, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, View } from 'react-native';
 import Animated, { interpolateColor, useAnimatedStyle } from 'react-native-reanimated';
@@ -7,6 +7,7 @@ import { useAudioLanguages, useMeasuredBandwidthKbps, type Version } from '@/bro
 import {
   methodReasons,
   predictedMethod,
+  retentionDescription,
   versionDetails,
   versionFormats,
   versionHeadline,
@@ -68,12 +69,16 @@ export function VersionPanelCard({
     ...versionFormats(version, t),
     ...versionDetails(version, t, i18n.language, { audio: false }).filter((part) => part !== group),
   ];
+  const age =
+    version.ageDays != null && (version.ageKnown ?? version.ageDays > 0)
+      ? t('versions.age', { days: version.ageDays })
+      : null;
   const facts = [
+    age,
     version.sizeBytes ? format.fileSize(version.sizeBytes) : null,
     version.estimatedBitrateKbps
       ? t('versions.bitrate', { mbps: version.estimatedBitrateKbps / 1000 })
       : null,
-    version.ageDays != null ? t('versions.age', { days: version.ageDays }) : null,
   ].filter((part): part is string => !!part);
   const signal = versionSignal(version);
   const health =
@@ -114,6 +119,7 @@ export function VersionPanelCard({
         t('versions.audioLanguages', { languages: languages ?? t('versions.languageUnknown') }),
         formats.join(' · '),
         facts.join(', '),
+        retentionDescription(version, t),
         onDevice ? t('downloads.detail.onDevice') : null,
         health,
         local,
@@ -139,6 +145,7 @@ export function VersionPanelCard({
               }}>
               {headline}
             </Text>
+            <VersionRetentionPill version={version} />
             {signal ? <SignalBars level={signal.level} tone={signal.tone} size={s(15)} /> : null}
             {onDevice ? (
               <Pill
@@ -170,7 +177,7 @@ export function VersionPanelCard({
                 tone="muted"
                 numberOfLines={1}
                 style={[text(18), { flex: 1 }]}>
-                {[...formats, ...facts].join(' · ')}
+                {[...facts, ...formats].join(' · ')}
               </Text>
             ) : null}
           </View>
@@ -307,6 +314,29 @@ function useBandwidthMarker(version: Version): BandwidthMarker | undefined {
   return undefined;
 }
 
+export function RetentionTooltip({
+  description,
+  children,
+}: {
+  description?: string;
+  children: ReactNode;
+}) {
+  return Platform.OS === 'web' && description
+    ? createElement('span', { title: description, style: { display: 'contents' } }, children)
+    : children;
+}
+
+export function VersionRetentionPill({ version }: { version: Version }) {
+  const { t } = useTranslation();
+  const description = retentionDescription(version, t);
+  if (!description) return null;
+  return (
+    <RetentionTooltip description={description}>
+      <Pill label={t('versions.retention.label')} tone="bad" testID="beyond-retention" />
+    </RetentionTooltip>
+  );
+}
+
 /** Small outlined (or filled, Recommended) label of a version card. */
 export function Pill({
   label,
@@ -314,11 +344,12 @@ export function Pill({
   testID,
 }: {
   label: string;
-  tone: 'recommended' | 'local' | 'neutral';
+  tone: 'recommended' | 'local' | 'neutral' | 'bad';
   testID?: string;
 }) {
   const { s, font } = useShell();
   const recommended = tone === 'recommended';
+  const palette = tone === 'local' ? SPEC_TONES.ok : tone === 'bad' ? SPEC_TONES.bad : null;
   return (
     <View
       testID={testID}
@@ -326,13 +357,9 @@ export function Pill({
         borderRadius: s(12),
         paddingHorizontal: s(10),
         paddingVertical: s(1) - (recommended ? 0 : s(1.5)),
-        backgroundColor: recommended
-          ? SPEC_TONES.ok.fg
-          : tone === 'local'
-            ? SPEC_TONES.ok.bg
-            : undefined,
+        backgroundColor: recommended ? SPEC_TONES.ok.fg : palette?.bg,
         borderWidth: recommended ? 0 : s(1.5),
-        borderColor: tone === 'local' ? SPEC_TONES.ok.border : colors.foreground.subtle,
+        borderColor: palette?.border ?? colors.foreground.subtle,
       }}>
       <Text
         numberOfLines={1}
@@ -340,11 +367,7 @@ export function Pill({
           fontFamily: fonts.bodySemiBold,
           fontSize: font(15, MIN_TEXT.spec),
           lineHeight: font(22, 16),
-          color: recommended
-            ? colors.background
-            : tone === 'local'
-              ? SPEC_TONES.ok.fg
-              : colors.foreground.muted,
+          color: recommended ? colors.background : (palette?.fg ?? colors.foreground.muted),
         }}>
         {label}
       </Text>

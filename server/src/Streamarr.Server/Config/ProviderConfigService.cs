@@ -25,6 +25,40 @@ public sealed class ProviderConfigService(
     IOptions<StreamarrOptions> options,
     Tunnels.ITunnelSupervisor tunnelSupervisor)
 {
+    private readonly object retentionLock = new();
+    private int retentionRevision;
+    private (int? Days, bool Loaded) retentionSnapshot;
+
+    public async Task<int?> EffectiveRetentionDaysAsync(CancellationToken ct)
+    {
+        int revision;
+        lock (retentionLock)
+        {
+            if (retentionSnapshot.Loaded)
+                return retentionSnapshot.Days;
+            revision = retentionRevision;
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var days = await db.Providers.Where(p => p.Enabled).Select(p => p.RetentionDays).ToListAsync(ct);
+        var effective = days.Count > 0 && days.All(d => d.HasValue) ? days.Max() : null;
+        lock (retentionLock)
+        {
+            if (revision == retentionRevision)
+                retentionSnapshot = (effective, true);
+        }
+        return effective;
+    }
+
+    private void InvalidateRetention()
+    {
+        lock (retentionLock)
+        {
+            retentionRevision++;
+            retentionSnapshot = default;
+        }
+    }
+
     public async Task<IReadOnlyList<ProviderEntity>> ListAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -50,6 +84,7 @@ public sealed class ProviderConfigService(
             Username = write.Username ?? string.Empty,
             PasswordEncrypted = SecretMasking.IsOmitted(write.Password) ? null : protector.Protect(write.Password),
             MaxConnections = write.MaxConnections ?? 10,
+            RetentionDays = write.RetentionDays,
             Priority = write.Priority ?? 0,
             Enabled = write.Enabled ?? true,
             IsBackupOnly = write.IsBackupOnly ?? false,
@@ -57,6 +92,7 @@ public sealed class ProviderConfigService(
         };
         db.Providers.Add(entity);
         await db.SaveChangesAsync(ct);
+        InvalidateRetention();
         await ReloadPoolAsync(ct);
         return entity;
     }
@@ -74,6 +110,8 @@ public sealed class ProviderConfigService(
         entity.UseSsl = write.UseSsl ?? entity.UseSsl;
         entity.Username = write.Username ?? entity.Username;
         entity.MaxConnections = write.MaxConnections ?? entity.MaxConnections;
+        if (write.RetentionDaysSpecified)
+            entity.RetentionDays = write.RetentionDays;
         entity.Priority = write.Priority ?? entity.Priority;
         entity.Enabled = write.Enabled ?? entity.Enabled;
         entity.IsBackupOnly = write.IsBackupOnly ?? entity.IsBackupOnly;
@@ -84,6 +122,7 @@ public sealed class ProviderConfigService(
             entity.PasswordEncrypted = protector.Protect(write.Password);
 
         await db.SaveChangesAsync(ct);
+        InvalidateRetention();
         await ReloadPoolAsync(ct);
         return entity;
     }
@@ -97,6 +136,7 @@ public sealed class ProviderConfigService(
 
         db.Providers.Remove(entity);
         await db.SaveChangesAsync(ct);
+        InvalidateRetention();
         await ReloadPoolAsync(ct);
         return true;
     }
@@ -208,6 +248,20 @@ public sealed record ProviderWrite
     public string? Username { get; init; }
     public string? Password { get; init; }
     public int? MaxConnections { get; init; }
+    private readonly int? retentionDays;
+
+    /// <summary>Advertised retention in days. Omitted on update keeps the value; null clears it.</summary>
+    public int? RetentionDays
+    {
+        get => retentionDays;
+        init
+        {
+            retentionDays = value;
+            RetentionDaysSpecified = true;
+        }
+    }
+
+    internal bool RetentionDaysSpecified { get; private init; }
     public int? Priority { get; init; }
     public bool? Enabled { get; init; }
     public bool? IsBackupOnly { get; init; }

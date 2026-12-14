@@ -319,6 +319,9 @@ public sealed record CatalogVersionsResponse
     /// <summary>Ranked best first; only versions the server would play (rejected and known-dead ones are left out).</summary>
     public required IReadOnlyList<VersionDto> Versions { get; init; }
 
+    /// <summary>Longest advertised retention across enabled providers; null when unknown.</summary>
+    public int? RetentionDays { get; init; }
+
     public required DateTimeOffset CheckedAt { get; init; }
 
     /// <summary>True when this list was not searched for this request (see <c>?refresh=true</c>).</summary>
@@ -403,8 +406,17 @@ public sealed record VersionDto
     /// <summary>Size ÷ TMDB runtime (per episode for season packs); null when the runtime is unknown.</summary>
     public int? EstimatedBitrateKbps { get; init; }
 
-    /// <summary>Days since the release was posted.</summary>
+    /// <summary>Whole days since the release was posted; zero when the age is unknown.</summary>
     public int AgeDays { get; init; }
+
+    /// <summary>Whether the age is known, including releases posted today.</summary>
+    public bool AgeKnown { get; init; }
+
+    /// <summary>Whether the known age exceeds the longest advertised retention of all enabled providers.</summary>
+    public bool BeyondRetention { get; init; }
+
+    /// <summary>The retention in days that the version exceeds; null without a warning.</summary>
+    public int? RetentionDays { get; init; }
 
     /// <summary><c>unknown</c> (not checked yet), <c>ready</c> or <c>degraded</c> (last resolve found missing articles).</summary>
     public required string Health { get; init; }

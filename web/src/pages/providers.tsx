@@ -53,6 +53,8 @@ import { ApiError, errorMessage } from "@/api/client";
 import { ConnectionSelect, RouteBadge, VpnDownNotice } from "@/components/tunnel-route";
 import { mergeTunnelStatus, vpnDownMessage } from "@/lib/tunnels";
 
+import { formatRetention, retentionCopy } from "@/lib/retention-copy";
+
 const schema = z.object({
   name: z.string().trim().min(1, "A name is required").max(128, "Maximum 128 characters"),
   host: z.string().trim().min(1, "A host is required").max(253, "Maximum 253 characters"),
@@ -61,6 +63,10 @@ const schema = z.object({
   username: z.string().max(512, "Maximum 512 characters").optional(),
   password: z.string().max(4096, "Maximum 4096 characters").optional(),
   maxConnections: z.coerce.number().int("Whole number").min(1, "At least 1").max(100, "Maximum 100"),
+  retentionDays: z.union([
+    z.literal("").transform(() => null),
+    z.coerce.number().int(retentionCopy.range).min(1, retentionCopy.range).max(20_000, retentionCopy.range),
+  ]),
   priority: z.coerce.number().int("Whole number").min(0, "Cannot be negative").max(100_000, "Maximum 100000"),
   enabled: z.boolean(),
   isBackupOnly: z.boolean(),
@@ -262,6 +268,7 @@ function ProviderRow({
             <span className="truncate text-sm font-medium">{provider.name}</span>
             <Badge variant="muted">#{provider.priority ?? 0}</Badge>
             {provider.useSsl && <Badge variant="secondary">SSL</Badge>}
+            {provider.retentionDays != null && <Badge variant="outline">{formatRetention(provider.retentionDays)}</Badge>}
             {provider.isBackupOnly && <Badge variant="outline">Backup</Badge>}
             {!provider.enabled && <Badge variant="muted">Disabled</Badge>}
             <RouteBadge route={provider.route} tunnels={tunnels} />
@@ -563,7 +570,7 @@ function ProviderFormDialog({
     setValue,
     watch,
     formState: { errors },
-  } = useForm<FormValues>({
+  } = useForm<FormValues, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
       name: "",
@@ -573,6 +580,7 @@ function ProviderFormDialog({
       username: "",
       password: "",
       maxConnections: 20,
+      retentionDays: "",
       priority: 0,
       enabled: true,
       isBackupOnly: false,
@@ -591,14 +599,14 @@ function ProviderFormDialog({
       username: provider?.username ?? "",
       password: "",
       maxConnections: provider?.maxConnections ?? 20,
+      retentionDays: provider?.retentionDays ?? "",
       priority: provider?.priority ?? 0,
       enabled: provider?.enabled ?? true,
       isBackupOnly: provider?.isBackupOnly ?? false,
     });
   }, [provider, reset]);
 
-  async function onSubmit(values: FormValues) {
-    const parsed = schema.parse(values);
+  async function onSubmit(parsed: z.output<typeof schema>) {
     const body: ProviderWrite = {
       name: parsed.name,
       host: parsed.host,
@@ -606,6 +614,7 @@ function ProviderFormDialog({
       useSsl: parsed.useSsl,
       username: parsed.username?.trim() || undefined,
       maxConnections: parsed.maxConnections,
+      retentionDays: parsed.retentionDays,
       priority: parsed.priority,
       enabled: parsed.enabled,
       isBackupOnly: parsed.isBackupOnly,
@@ -676,6 +685,18 @@ function ProviderFormDialog({
               <Input id="priority" type="number" min={0} aria-invalid={!!errors.priority} {...register("priority")} />
             </Field>
           </div>
+          <Field id="retentionDays" label={retentionCopy.label} hint={retentionCopy.hint} error={errors.retentionDays?.message}>
+            <Input
+              id="retentionDays"
+              type="number"
+              min={1}
+              max={20_000}
+              step={1}
+              aria-invalid={!!errors.retentionDays}
+              aria-describedby="retentionDays-description"
+              {...register("retentionDays")}
+            />
+          </Field>
           <ConnectionSelect
             id="provider-connection"
             value={tunnelId}
@@ -789,9 +810,9 @@ function Field({
       <Label htmlFor={id}>{label}</Label>
       {children}
       {error ? (
-        <p className="text-xs text-destructive">{error}</p>
+        <p id={`${id}-description`} className="text-xs text-destructive">{error}</p>
       ) : hint ? (
-        <p className="text-xs text-muted-foreground">{hint}</p>
+        <p id={`${id}-description`} className="text-xs text-muted-foreground">{hint}</p>
       ) : null}
     </div>
   );

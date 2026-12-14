@@ -44,6 +44,14 @@ For each provider, enter the hostname, NNTP port, TLS setting, username, passwor
 maximum connection count supplied by the provider. Port `563` with TLS is common; use
 your provider's actual values.
 
+Set **Advertised retention (days)** to the provider’s published retention (1–20,000 days).
+A release gets a red **Beyond retention** chip when its known age exceeds the longest
+retention of all enabled providers, including backup-only accounts. Leave the field
+blank for unknown retention. The warning requires a value for every enabled provider
+and does not affect release ranking or playback. For first-run configuration, use
+`Streamarr:Providers:<index>:RetentionDays` (environment variable
+`Streamarr__Providers__<index>__RetentionDays`).
+
 Streamarr shares a global connection budget across search checks, playback, optional
 pre-downloads, and repairs. Do not set a provider's connection count above the account
 limit. If you have a block account or secondary provider, add it with a lower priority

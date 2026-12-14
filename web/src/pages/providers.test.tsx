@@ -20,6 +20,7 @@ const providers = [
     username: "streamarr",
     hasPassword: true,
     maxConnections: 12,
+    retentionDays: 1800,
     priority: 0,
     enabled: true,
     isBackupOnly: false,
@@ -39,12 +40,14 @@ const providers = [
   },
 ];
 
+let providerBodies: Array<Record<string, unknown>> = [];
 let orderBodies: Array<Record<string, unknown>> = [];
 let speedBodies: Array<Record<string, unknown>> = [];
 let speedExtra: Record<string, unknown> = {};
 
 function installFetch() {
   orderBodies = [];
+  providerBodies = [];
   speedBodies = [];
   speedExtra = {};
   vi.stubGlobal(
@@ -54,6 +57,11 @@ function installFetch() {
       const method = init?.method ?? "GET";
       if (url.endsWith("/config/providers") && method === "GET") {
         return jsonResponse(200, providers);
+      }
+      if (url.endsWith("/config/providers/provider-1") && method === "PUT") {
+        const body = JSON.parse(init?.body as string);
+        providerBodies.push(body);
+        return jsonResponse(200, { ...providers[0], ...body });
       }
       if (url.endsWith("/config/providers/order") && method === "PUT") {
         orderBodies.push(init?.body ? JSON.parse(init.body as string) : {});
@@ -109,6 +117,25 @@ describe("ProvidersPage", () => {
   });
 
   afterEach(() => vi.restoreAllMocks());
+
+  it("shows advertised retention and sends null when the operator clears it", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProvidersPage />);
+    expect(await screen.findByText("1,800 days retention")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Edit Primary" }));
+    const field = screen.getByRole("spinbutton", { name: "Advertised retention (days)" });
+    expect(field).toHaveValue(1800);
+    await user.clear(field);
+    await user.type(field, "20001");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Enter a whole number from 1 to 20000.")).toBeInTheDocument();
+    expect(providerBodies).toHaveLength(0);
+
+    await user.clear(field);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(providerBodies).toEqual([expect.objectContaining({ retentionDays: null })]));
+  });
 
   it("reorders providers with one atomic order request", async () => {
     const user = userEvent.setup();

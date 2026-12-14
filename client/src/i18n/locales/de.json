@@ -1842,6 +1842,10 @@
       "degraded": "Eingeschränkt"
     },
     "bitrate": "≈ {mbps, number, ::.#} Mbit/s",
+    "retention": {
+      "label": "Zu alt",
+      "description": "Älter als die Aufbewahrung deiner Provider ({days, plural, one {# Tag} other {# Tage}})"
+    },
     "age": "{days, plural, =0 {Heute} one {# Tag alt} other {# Tage alt}}",
     "method": {
       "direct": "Direkte Wiedergabe",
