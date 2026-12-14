@@ -146,6 +146,7 @@ export type SheetProps = {
   children: ReactNode;
   /** Wider side panel for rich options (version cards). */
   wide?: boolean;
+  fill?: boolean;
   /** Non-focusable line under the title (counts, hints). */
   subtitle?: string;
   /** Large shell: floating glass panel (Aurora) without the dim; `width` in mockup px. */
@@ -166,6 +167,7 @@ export function Sheet({
   title,
   children,
   wide = false,
+  fill = false,
   subtitle,
   glass = false,
   accessory,
@@ -305,6 +307,7 @@ export function Sheet({
                         width: panelWidth,
                         // Ends above the player's control bar (Aurora C-player).
                         maxHeight: design.window.height - glassInset - s(300),
+                        height: fill ? design.window.height - glassInset - s(300) : undefined,
                       }
                     : side
                       ? { position: 'absolute', top: 0, bottom: 0, right: 0, width: panelWidth }
@@ -315,6 +318,7 @@ export function Sheet({
                           right: phoneSheetInset,
                           bottom: 0,
                           maxHeight: '85%',
+                          height: fill ? '85%' : undefined,
                         }
                 }>
                 <GestureDetector gesture={surfacePan}>
@@ -324,10 +328,16 @@ export function Sheet({
                     }}
                     style={[
                       glass
-                        ? { flexShrink: 1, gap: s(8), paddingTop: s(48), borderRadius: s(44) }
+                        ? {
+                            flexShrink: 1,
+                            flexGrow: fill ? 1 : 0,
+                            gap: s(8),
+                            paddingTop: s(48),
+                            borderRadius: s(44),
+                          }
                         : {
                             flexShrink: 1,
-                            flexGrow: side ? 1 : 0,
+                            flexGrow: side || fill ? 1 : 0,
                             backgroundColor: side ? colors.surface.raised : undefined,
                             boxShadow: design.shadow.overlay,
                             borderCurve: 'continuous',
@@ -436,7 +446,7 @@ export function Sheet({
                     <ScrollView
                       testID={testID ? `${testID}-options` : undefined}
                       style={{
-                        flexGrow: side && !glass ? 1 : 0,
+                        flexGrow: fill || (side && !glass) ? 1 : 0,
                         flexShrink: 1,
                         // Options scroll under the fixed title: a divider instead of a hard cut.
                         borderTopWidth: scrolls ? design.px(1) : 0,

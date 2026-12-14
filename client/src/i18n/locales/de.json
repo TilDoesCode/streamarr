@@ -1840,7 +1840,8 @@
   "versions": {
     "title": "Versionen",
     "subtitle": "{title} · {count, plural, one {# Version} other {# Versionen}}",
-    "incomplete": "{title} · einige Quellen haben nicht geantwortet, die Liste ist evtl. unvollständig",
+    "incomplete": "{title} · Teilergebnisse",
+    "stale": "{title} · Versionen werden aktualisiert",
     "emptyTitle": "Noch keine Versionen",
     "emptyMessage": "Für diesen Titel gibt es noch keine abspielbare Version.",
     "current": "Zuletzt gespielt",

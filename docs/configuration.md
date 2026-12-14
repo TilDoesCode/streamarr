@@ -67,6 +67,21 @@ slow or unavailable indexer does not have to stop the others from returning resu
 Only use indexers you trust. Streamarr accepts NZB links from the configured indexer
 origin and applies size and content limits before parsing them.
 
+### Indexer pagination and rate limiting
+
+Searches fetch the first page before requesting later offsets concurrently. Results are merged in
+offset order and duplicate GUIDs are discarded. A transient page failure retries that offset.
+The indexer connection test remembers the advertised maximum page size for one hour. Searches
+otherwise use `Streamarr:Search:DefaultLimit` (100) and always cap pagination at 100 offsets per
+indexer.
+
+| Setting | Default | Effect |
+|---|---:|---|
+| `Streamarr:Search:PerIndexerPageConcurrency` | 4 | Maximum in-flight page requests to one indexer, shared across searches. |
+| `Streamarr:Search:PerIndexerRateLimitMilliseconds` | 1000 | Time to refill one request token. Set to 0 to disable token pacing. |
+| `Streamarr:Search:PerIndexerRateLimitBurst` | 4 | Maximum accumulated request tokens per indexer. Use 1 for evenly paced starts. |
+| `Streamarr:Search:PerIndexerSequentialCooldownSeconds` | 30 | After HTTP 429 and the advertised `Retry-After` delay, the indexer serves one request at a time for this long. Without a delay header, the server waits one refill interval, or one second when pacing is disabled. |
+
 ## VPN tunnels
 
 Under **Tunnels**, import your VPN provider's WireGuard `.conf` (Mullvad, ProtonVPN,
@@ -297,6 +312,25 @@ image). When that folder has no `index.html`, `/watch` is simply not served.
 The Logs view always includes a bounded, sanitized Core feed. It can optionally merge
 relevant Jellyfin warnings and Streamarr-related entries when a Jellyfin administrator
 API key and server URL are supplied. Treat that key as an administrator secret.
+
+### Viewer version lists
+
+Version searches are shared per movie or season. Each result is ranked for the viewer and device.
+These settings use the `Streamarr:` prefix.
+
+| Setting | Default | Effect |
+|---|---:|---|
+| `ViewerVersionsCacheSeconds` | 600 | Fresh lifetime for a complete list, counted from search completion. Set to 0 to disable retention of settled results. |
+| `ViewerVersionsIncompleteCacheSeconds` | 90 | Fresh lifetime when some requests failed, limited by the regular cache TTL. An all-failed background refresh also waits this long before trying again while the old list is usable. |
+| `ViewerVersionsMaxAgeSeconds` | 3600 | Hard age limit in seconds. Once reached, requests wait for a new search to finish. |
+| `ViewerVersionsMaxIndexerPages` | 8 | Page cap per indexer for a viewer movie or season search, including the first page. |
+| `ViewerVersionsMaxResultsPerIndexer` | 800 | Release cap per indexer before viewer ranking. |
+| `ViewerVersionsSoftDeadlineSeconds` | 3 | After this much indexer time, a cold picker request can show the ranked results from the pages received so far. The shared search then fills the cache. Set to 0 to wait for the full search. |
+
+A regular picker request for an expired list below the hard age limit serves that list while one
+background search refreshes it. Explicit refreshes and consumers such as season availability wait
+for the settled result. Page and result caps apply to viewer searches and leave the general search
+page guard at 100.
 
 ## Advanced reference
 

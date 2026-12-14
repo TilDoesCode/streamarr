@@ -81,6 +81,11 @@ public sealed class StreamarrOptionsValidator : IValidateOptions<StreamarrOption
         Range(o.MaxFallbackHops, 0, 20, nameof(o.MaxFallbackHops));
         Range(o.HealthCacheTtlSeconds, 0, 30 * 24 * 3600, nameof(o.HealthCacheTtlSeconds));
         Range(o.ViewerVersionsCacheSeconds, 0, 24 * 3600, nameof(o.ViewerVersionsCacheSeconds));
+        Range(o.ViewerVersionsIncompleteCacheSeconds, 1, 600, nameof(o.ViewerVersionsIncompleteCacheSeconds));
+        Range(o.ViewerVersionsMaxAgeSeconds, 1, 7 * 24 * 3600, nameof(o.ViewerVersionsMaxAgeSeconds));
+        Range(o.ViewerVersionsMaxIndexerPages, 1, 100, nameof(o.ViewerVersionsMaxIndexerPages));
+        Range(o.ViewerVersionsMaxResultsPerIndexer, 1, 10_000, nameof(o.ViewerVersionsMaxResultsPerIndexer));
+        Range(o.ViewerVersionsSoftDeadlineSeconds, 0, 120, nameof(o.ViewerVersionsSoftDeadlineSeconds));
         Range(o.ViewerPlaybackHeartbeatSeconds, 15, 3600, nameof(o.ViewerPlaybackHeartbeatSeconds));
         Range(o.ViewerPlaybackIdleSeconds, 60, 24 * 3600, nameof(o.ViewerPlaybackIdleSeconds));
         Range(o.ArticleReadAheadCount, 1, 100, nameof(o.ArticleReadAheadCount));
@@ -136,6 +141,9 @@ public sealed class StreamarrOptionsValidator : IValidateOptions<StreamarrOption
         Range(o.Search.SearchCacheTtlSeconds, 0, 3600, "Search.SearchCacheTtlSeconds");
         Range(o.Search.PerIndexerTimeoutSeconds, 1, 300, "Search.PerIndexerTimeoutSeconds");
         Range(o.Search.PerIndexerRateLimitMilliseconds, 0, 60_000, "Search.PerIndexerRateLimitMilliseconds");
+        Range(o.Search.PerIndexerRateLimitBurst, 1, 32, "Search.PerIndexerRateLimitBurst");
+        Range(o.Search.PerIndexerPageConcurrency, 1, 32, "Search.PerIndexerPageConcurrency");
+        Range(o.Search.PerIndexerSequentialCooldownSeconds, 0, 3600, "Search.PerIndexerSequentialCooldownSeconds");
         Range(o.Search.DefaultLimit, 1, 1000, "Search.DefaultLimit");
         Range(o.Search.MaxResponseBytes, 1024, 128 * 1024 * 1024, "Search.MaxResponseBytes");
         Range(o.Search.MaxIndexersPerSearch, 1, 256, "Search.MaxIndexersPerSearch");

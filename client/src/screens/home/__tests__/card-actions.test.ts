@@ -13,7 +13,10 @@ describe('Continue watching / Next up card actions', () => {
   });
 
   it('an episode without a version opens on both presses (no failing player)', () => {
-    const open = { kind: 'open', target: { kind: 'series', tmdbId: 7, season: 3, episode: 1 } };
+    const open = {
+      kind: 'open',
+      target: { kind: 'series', tmdbId: 7, season: 3, episode: 1, unavailable: true },
+    };
     expect(cardActions(ref('tmdb-tv-7-s03e01'), false)).toEqual({ press: open, longPress: open });
   });
 

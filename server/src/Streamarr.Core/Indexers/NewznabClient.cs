@@ -9,12 +9,13 @@ namespace Streamarr.Core.Indexers;
 /// <summary>
 /// Default <see cref="INewznabClient"/> over <see cref="HttpClient"/>. Builds the
 /// Newznab request URL, fetches it, and hands the body to
-/// <see cref="NewznabXmlParser"/>. Stateless — one instance serves every indexer.
+/// <see cref="NewznabXmlParser"/>. One instance serves every indexer.
 /// </summary>
 public sealed class NewznabClient(
     HttpClient httpClient,
     ILogger<NewznabClient>? logger = null,
-    IndexerSearchOptions? options = null) : INewznabClient
+    IndexerSearchOptions? options = null,
+    IndexerPageLimits? pageLimits = null) : INewznabClient
 {
     private readonly ILogger _logger = logger ?? NullLogger<NewznabClient>.Instance;
 
@@ -22,7 +23,9 @@ public sealed class NewznabClient(
     {
         var url = BuildUrl(indexer, "caps", query: null);
         var body = await GetStringAsync(indexer, url, cancellationToken);
-        return NewznabXmlParser.ParseCapabilities(body);
+        var caps = NewznabXmlParser.ParseCapabilities(body);
+        pageLimits?.Record(indexer, caps.LimitMax);
+        return caps;
     }
 
     public async Task<NewznabSearchResponse> SearchAsync(IndexerConfig indexer, NewznabQuery query, CancellationToken cancellationToken)
@@ -67,7 +70,8 @@ public sealed class NewznabClient(
                 throw new NewznabRequestException(
                     $"Indexer '{indexer.Name}' returned HTTP {(int)response.StatusCode} {response.ReasonPhrase}.",
                     IsTransient(response.StatusCode),
-                    RetryAfter(response));
+                    RetryAfter(response))
+                { RateLimited = response.StatusCode == System.Net.HttpStatusCode.TooManyRequests };
             }
 
             var maxBytes = Math.Max(1024, options?.MaxResponseBytes ?? 16 * 1024 * 1024);

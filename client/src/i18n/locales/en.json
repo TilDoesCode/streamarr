@@ -1840,7 +1840,8 @@
   "versions": {
     "title": "Versions",
     "subtitle": "{title} · {count, plural, one {# version} other {# versions}}",
-    "incomplete": "{title} · some sources didn’t answer, the list may be incomplete",
+    "incomplete": "{title} · partial results",
+    "stale": "{title} · updating versions",
     "emptyTitle": "No versions yet",
     "emptyMessage": "There is no version of this title to play yet.",
     "current": "Last played",

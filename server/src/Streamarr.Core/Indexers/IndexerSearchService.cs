@@ -23,7 +23,8 @@ public sealed class IndexerSearchService(
     TimeProvider? timeProvider = null,
     ILogger<IndexerSearchService>? logger = null,
     IIndexerLatencyRecorder? latencyRecorder = null,
-    Func<TimeSpan, CancellationToken, Task>? retryDelay = null)
+    Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
+    IndexerPageLimits? pageLimits = null)
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly ILogger _logger = logger ?? NullLogger<IndexerSearchService>.Instance;
@@ -38,7 +39,7 @@ public sealed class IndexerSearchService(
         var effectiveQuery = query.Limit is null
             ? query with { Limit = options.DefaultLimit }
             : query;
-        var cacheKey = effectiveQuery.CacheKey();
+        var cacheKey = effectiveQuery.CacheKey() + (query.Limit is null ? "|default-limit" : "");
         if (cache.TryGet(cacheKey, out var cached))
         {
             _logger.LogDebug("Search cache hit");
@@ -48,7 +49,7 @@ public sealed class IndexerSearchService(
         var pending = _inflight.GetOrAdd(
             cacheKey,
             _ => new Lazy<Task<IndexerSearchResult>>(
-                () => SearchUncachedAsync(effectiveQuery, cacheKey),
+                () => SearchUncachedAsync(query, cacheKey),
                 LazyThreadSafetyMode.ExecutionAndPublication));
         var shared = pending.Value;
         _ = shared.ContinueWith(
@@ -61,140 +62,219 @@ public sealed class IndexerSearchService(
     }
 
     private async Task<IndexerSearchResult> SearchUncachedAsync(
-        NewznabQuery effectiveQuery,
+        NewznabQuery query,
         string cacheKey)
     {
         if (cache.TryGet(cacheKey, out var cached))
             return cached with { FromCache = true };
 
-        var indexers = configStore.GetEnabled()
-            .Take(Math.Max(1, options.MaxIndexersPerSearch))
-            .ToArray();
+        var indexers = EnabledIndexers();
         if (indexers.Length == 0)
             return IndexerSearchResult.Empty;
 
         // Fan out; each task is fully isolated and never throws (except on caller
         // cancellation) so a single failure can't abort Task.WhenAll.
         var tasks = indexers
-            .Select(indexer => QueryOneAsync(indexer, effectiveQuery, CancellationToken.None))
+            .Select(indexer => QueryOneAsync(indexer, query, CancellationToken.None))
             .ToArray();
 
         var perIndexer = await Task.WhenAll(tasks);
 
+        var result = Complete(perIndexer);
+        if (result.Outcomes.All(outcome => outcome.Succeeded))
+            cache.Set(cacheKey, result);
+        return result;
+    }
+
+    public async Task<IndexerSearchResult> SearchViewerAsync(
+        NewznabQuery query, int maxPages, int maxResults, TimeSpan previewAfter,
+        Func<IndexerSearchResult, Task> publish, CancellationToken ct)
+    {
+        var indexers = EnabledIndexers();
+        var pages = indexers.Select(_ => new ConcurrentDictionary<int, NewznabSearchResponse>()).ToArray();
+        var pending = Task.WhenAll(indexers.Select((indexer, i) =>
+            QueryOneAsync(indexer, query, ct, maxPages, maxResults, (offset, page) => pages[i][offset] = page)));
+
+        if (previewAfter > TimeSpan.Zero && !pending.IsCompleted)
+        {
+            using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var delay = Task.Delay(previewAfter, timer.Token);
+            var completed = await Task.WhenAny(pending, delay);
+            timer.Cancel();
+            if (completed == delay && !ct.IsCancellationRequested)
+            {
+                var snapshot = indexers.Select((indexer, i) =>
+                {
+                    var releases = pages[i].OrderBy(p => p.Key)
+                        .SelectMany(p => p.Value.Items)
+                        .DistinctBy(item => item.Guid, StringComparer.Ordinal)
+                        .Take(maxResults)
+                        .Select(item => ToRelease(indexer, item))
+                        .ToArray();
+                    return Outcome(indexer, releases, IndexerOutcomeStatus.Succeeded, null, _time.GetTimestamp());
+                }).ToArray();
+                try
+                {
+                    await publish(BuildResult(snapshot));
+                }
+                finally
+                {
+                    await pending;
+                }
+            }
+        }
+        return Complete(await pending);
+    }
+
+    private IndexerConfig[] EnabledIndexers() => configStore.GetEnabled()
+        .Take(Math.Max(1, options.MaxIndexersPerSearch))
+        .ToArray();
+
+    private IndexerSearchResult Complete(IReadOnlyList<IndexerResult> perIndexer)
+    {
         foreach (var r in perIndexer)
         {
             latencyRecorder?.Record(
                 r.Outcome.IndexerId,
                 r.Outcome.IndexerName,
                 r.Outcome.Elapsed.TotalMilliseconds,
-                r.Outcome.Status == IndexerOutcomeStatus.Succeeded);
+                r.Outcome.Succeeded);
         }
-
-        var releases = Dedupe(perIndexer);
-        var result = new IndexerSearchResult
-        {
-            Releases = releases,
-            Outcomes = perIndexer.Select(r => r.Outcome).ToArray(),
-        };
-
-        // A partial fan-out is useful to this caller, but caching it would turn a transient
-        // outage into a deterministic miss for the full cache TTL. Only cache complete runs.
-        if (result.Outcomes.All(outcome => outcome.Succeeded))
-            cache.Set(cacheKey, result);
-        return result;
+        return BuildResult(perIndexer);
     }
 
-    private async Task<IndexerResult> QueryOneAsync(IndexerConfig indexer, NewznabQuery query, CancellationToken cancellationToken)
+    private static IndexerSearchResult BuildResult(IReadOnlyList<IndexerResult> perIndexer) => new()
+    {
+        Releases = Dedupe(perIndexer),
+        Outcomes = perIndexer.Select(r => r.Outcome).ToArray(),
+    };
+
+    private async Task<IndexerResult> QueryOneAsync(
+        IndexerConfig indexer, NewznabQuery query, CancellationToken cancellationToken,
+        int maxPages = 100, int maxResults = int.MaxValue, Action<int, NewznabSearchResponse>? publish = null)
     {
         var started = _time.GetTimestamp();
+        var advertisedLimit = pageLimits?.GetMax(indexer);
+        var limit = query.Limit is { } requested ? Math.Min(requested, advertisedLimit ?? requested) : advertisedLimit ?? options.DefaultLimit;
+        query = query with { Limit = Math.Min(limit, maxResults) };
+        var concurrency = Math.Max(1, options.PerIndexerPageConcurrency);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var retries = options.TransientRetryCount;
+        lifetime.CancelAfter(options.PerIndexerTimeout * (1 + retries) + options.RetryMaxDelay * retries);
+
+        var first = await FetchPageAsync(indexer, query, concurrency, lifetime.Token, cancellationToken);
+        if (first.Response is not { } initial)
+            return Outcome(indexer, [], first.Status, null, started);
+
+        var collected = new List<Release>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        Add(query.Offset, initial);
+        var stride = initial.Items.Count;
+        var total = initial.Total ?? 0;
+        var status = IndexerOutcomeStatus.Succeeded;
+        var offset = (long)query.Offset + stride;
+        var remaining = stride == 0 ? 0 : (int)Math.Min(maxPages - 1, (maxResults - 1L) / stride);
+        while (stride > 0 && offset < total && remaining > 0 && !lifetime.IsCancellationRequested)
+        {
+            var count = Math.Min(Math.Min(concurrency, remaining), (int)((total - offset + stride - 1) / stride));
+            var offsets = Enumerable.Range(0, count).Select(i => (int)(offset + (long)i * stride)).ToArray();
+            var pages = await Task.WhenAll(offsets.Select(at => FetchPageAsync(indexer,
+                query with { Offset = at }, concurrency, lifetime.Token, cancellationToken,
+                response => publish?.Invoke(at, response))));
+            var before = collected.Count;
+            var batchFailed = false;
+            for (var i = 0; i < pages.Length; i++)
+            {
+                var page = pages[i];
+                if (page.Response is not { } response)
+                {
+                    if (status == IndexerOutcomeStatus.Succeeded)
+                        status = page.Status;
+                    batchFailed = true;
+                    continue;
+                }
+
+                Add(offsets[i], response, publishPage: false);
+                total = response.Total ?? total;
+            }
+            if (collected.Count == before && !batchFailed)
+                break;
+            remaining -= count;
+            offset += (long)stride * count;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (lifetime.IsCancellationRequested && offset < total && remaining > 0 && status == IndexerOutcomeStatus.Succeeded)
+            status = IndexerOutcomeStatus.TimedOut;
+        return Outcome(indexer, collected, status, initial.Total, started);
+
+        void Add(int at, NewznabSearchResponse response, bool publishPage = true)
+        {
+            foreach (var item in response.Items)
+                if (collected.Count < maxResults && seen.Add(item.Guid))
+                    collected.Add(ToRelease(indexer, item));
+            if (publishPage)
+                publish?.Invoke(at, response);
+        }
+    }
+
+    private async Task<Page> FetchPageAsync(
+        IndexerConfig indexer, NewznabQuery query, int concurrency, CancellationToken lifetime, CancellationToken caller,
+        Action<NewznabSearchResponse>? publish = null)
+    {
         var maxAttempts = 1 + options.TransientRetryCount;
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                timeoutCts.CancelAfter(options.PerIndexerTimeout);
-                var collected = new List<Release>();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                int? totalCount = null;
-                var offset = query.Offset;
-                // Bound requests even if an indexer advertises a bogus total.
-                for (var page = 0; page < 100; page++)
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                timeout.CancelAfter(options.PerIndexerTimeout);
+                using var admission = await rateLimiter.AcquireAsync(indexer.Id, concurrency, timeout.Token);
+                await _requestGate.WaitAsync(timeout.Token);
+                try
                 {
-                    await rateLimiter.WaitAsync(indexer.Id, timeoutCts.Token);
-                    await _requestGate.WaitAsync(timeoutCts.Token);
-                    NewznabSearchResponse response;
-                    try
-                    {
-                        response = await client.SearchAsync(indexer, query with { Offset = offset }, timeoutCts.Token);
-                    }
-                    finally
-                    {
-                        _requestGate.Release();
-                    }
-
-                    totalCount ??= response.Total;
-                    var added = 0;
-                    foreach (var item in response.Items)
-                    {
-                        if (seen.Add(item.Guid))
-                        {
-                            collected.Add(ToRelease(indexer, item));
-                            added++;
-                        }
-                    }
-
-                    offset += response.Items.Count;
-                    if (added == 0 || response.Total is not { } total || offset >= total)
-                        break;
+                    var response = await client.SearchAsync(indexer, query, timeout.Token);
+                    publish?.Invoke(response);
+                    return new Page(response, IndexerOutcomeStatus.Succeeded);
                 }
-                IReadOnlyList<Release> releases = collected;
-
-                return new IndexerResult(indexer, releases, new IndexerOutcome
+                catch (NewznabRequestException error) when (error.RateLimited)
                 {
-                    IndexerId = indexer.Id,
-                    IndexerName = indexer.Name,
-                    Status = IndexerOutcomeStatus.Succeeded,
-                    ItemCount = releases.Count,
-                    TotalCount = totalCount,
-                    Elapsed = _time.GetElapsedTime(started),
-                });
+                    rateLimiter.BackOff(indexer.Id, error.RetryAfter);
+                    throw;
+                }
+                finally
+                {
+                    _requestGate.Release();
+                }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (Exception error) when (error is OperationCanceledException or NewznabRequestException { IsTransient: true } or IOException)
             {
-                throw;
+                caller.ThrowIfCancellationRequested();
+                if (attempt >= maxAttempts || lifetime.IsCancellationRequested)
+                    return PageFailed(indexer, query.Offset, attempt, error);
+                try
+                {
+                    var retry = error as NewznabRequestException;
+                    await WaitToRetryAsync(indexer, attempt, maxAttempts, error.GetType().Name, retry?.RetryAfter, lifetime);
+                }
+                catch (OperationCanceledException cancelled)
+                {
+                    caller.ThrowIfCancellationRequested();
+                    return PageFailed(indexer, query.Offset, attempt, cancelled);
+                }
             }
-            catch (OperationCanceledException) when (attempt < maxAttempts)
+            catch (Exception error)
             {
-                await WaitToRetryAsync(indexer, attempt, maxAttempts, "timeout", null, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                _logger.LogWarning("Indexer {Indexer} timed out after {Attempts} attempt(s)", indexer.Name, attempt);
-                return Failure(indexer, IndexerOutcomeStatus.TimedOut, "Timed out", started);
-            }
-            catch (NewznabRequestException e) when (e.IsTransient && attempt < maxAttempts)
-            {
-                await WaitToRetryAsync(
-                    indexer,
-                    attempt,
-                    maxAttempts,
-                    e.GetType().Name,
-                    e.RetryAfter,
-                    cancellationToken);
-            }
-            catch (Exception e)
-            {
-                // Transport exception messages can contain the full Newznab URL, including
-                // its API-key query parameter. Retain only the non-sensitive failure type.
-                _logger.LogWarning(
-                    "Indexer {Indexer} failed after {Attempts} attempt(s) with {FailureType}",
-                    indexer.Name,
-                    attempt,
-                    e.GetType().Name);
-                return Failure(indexer, IndexerOutcomeStatus.Failed, "Indexer request failed", started);
+                return PageFailed(indexer, query.Offset, attempt, error);
             }
         }
+    }
+
+    private Page PageFailed(IndexerConfig indexer, int offset, int attempts, Exception error)
+    {
+        _logger.LogWarning("Indexer {Indexer} failed at offset {Offset} after {Attempts} attempt(s) with {FailureType}",
+            indexer.Name, offset, attempts, error.GetType().Name);
+        return new Page(null, error is OperationCanceledException ? IndexerOutcomeStatus.TimedOut : IndexerOutcomeStatus.Failed);
     }
 
     private async Task WaitToRetryAsync(
@@ -222,16 +302,25 @@ public sealed class IndexerSearchService(
         await _delay(delay, cancellationToken);
     }
 
-    private IndexerResult Failure(IndexerConfig indexer, IndexerOutcomeStatus status, string error, long started)
-        => new(indexer, [], new IndexerOutcome
+    private IndexerResult Outcome(
+        IndexerConfig indexer, IReadOnlyList<Release> releases, IndexerOutcomeStatus status, int? total, long started)
+        => new(indexer, releases, new IndexerOutcome
         {
             IndexerId = indexer.Id,
             IndexerName = indexer.Name,
             Status = status,
-            ItemCount = 0,
+            ItemCount = releases.Count,
+            TotalCount = total,
             Elapsed = _time.GetElapsedTime(started),
-            Error = error,
+            Error = status switch
+            {
+                IndexerOutcomeStatus.TimedOut => "Timed out",
+                IndexerOutcomeStatus.Failed => "Indexer request failed",
+                _ => null,
+            },
         });
+
+    private sealed record Page(NewznabSearchResponse? Response, IndexerOutcomeStatus Status);
 
     /// <summary>
     /// Dedupe by normalized title + size, keeping the copy from the highest-priority

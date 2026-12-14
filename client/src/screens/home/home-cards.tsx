@@ -239,7 +239,13 @@ export function cardActions(
     kind: 'open',
     target:
       ref.kind === 'episode'
-        ? { kind: 'series', tmdbId: ref.tmdbId, season: ref.season, episode: ref.episode }
+        ? {
+            kind: 'series',
+            tmdbId: ref.tmdbId,
+            season: ref.season,
+            episode: ref.episode,
+            ...(!available ? { unavailable: true } : null),
+          }
         : { kind: 'series', tmdbId: ref.tmdbId },
   };
   return { press: open, longPress: available && ref.kind === 'episode' ? { kind: 'play' } : open };

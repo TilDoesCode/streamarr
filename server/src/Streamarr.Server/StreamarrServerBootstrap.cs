@@ -314,10 +314,12 @@ public static class StreamarrServerBootstrap
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetRequiredService<IOptions<StreamarrOptions>>().Value.SearchCacheMaxEntries);
         });
+        services.AddSingleton<IndexerPageLimits>();
         services.AddSingleton<IIndexerRateLimiter>(sp =>
         {
             var search = sp.GetRequiredService<IOptions<StreamarrOptions>>().Value.Search;
-            return new IndexerRateLimiter(search.RateLimitInterval, sp.GetRequiredService<TimeProvider>());
+            return new IndexerRateLimiter(search.RateLimitInterval, sp.GetRequiredService<TimeProvider>(),
+                search.PerIndexerRateLimitBurst, TimeSpan.FromSeconds(search.PerIndexerSequentialCooldownSeconds));
         });
         services.AddHttpClient<INewznabClient, NewznabClient>(client =>
         {

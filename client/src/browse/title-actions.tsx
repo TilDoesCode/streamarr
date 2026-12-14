@@ -42,10 +42,14 @@ export function watchProgress(watch: WatchLike): number | undefined {
 }
 
 /** The main button's action and the version it starts (shared by the buttons and the chip row). */
-export function usePlayTarget(workId: string | null | undefined, watch: WatchLike & PlayWatch) {
-  const versions = useVersions(workId);
+export function usePlayTarget(
+  workId: string | null | undefined,
+  watch: WatchLike & PlayWatch,
+  unavailable = false
+) {
+  const versions = useVersions(workId, !unavailable);
   const action: PlayAction = resumeSeconds(watch) ? 'resume' : 'play';
-  const list = versions.data ? (versions.data.versions ?? []) : undefined;
+  const list = versions.data ? (versions.data.versions ?? []) : unavailable ? [] : undefined;
   const target = playTarget(list, watch, action, versions.isError);
   return { action, target, versions: list ?? [] };
 }
@@ -189,6 +193,7 @@ export function useWatchedToggle({
 }
 
 export type TitleActionsProps = {
+  unavailable?: boolean;
   workId: string | null | undefined;
   title: string;
   watch: WatchLike & PlayWatch;
@@ -228,16 +233,15 @@ export function TitleActions({
   compact = false,
   tint,
   preferFocus = true,
+  unavailable = false,
   mainRef,
 }: TitleActionsProps) {
   const { t } = useTranslation();
   const play = usePlay();
-  const { target, versions: list } = usePlayTarget(workId, watch);
+  const { target, versions: list } = usePlayTarget(workId, watch, unavailable);
   // A finished download plays without the server's versions (also when it lists none any more).
   const local = useLocalDownload(workId);
   const noVersions = target.state === 'none' && !local;
-  // Versions shows once they arrived: a button that vanishes on "No versions yet" would drop TV focus.
-  const loading = !!workId && target.state === 'loading';
   const resume = resumeSeconds(watch);
   // The version the chip row (large) or the version card (phone) names.
   const releaseId = target.state === 'ready' && !local ? target.releaseId : undefined;
@@ -324,7 +328,7 @@ export function TitleActions({
             onPress={() => play({ workId, title, releaseId, startSeconds: 0 })}
           />
         ) : null}
-        {onVersions && !noVersions && !loading ? (
+        {onVersions && workId ? (
           <GlassButton
             testID={`${testIDPrefix}-versions`}
             icon={Layers}

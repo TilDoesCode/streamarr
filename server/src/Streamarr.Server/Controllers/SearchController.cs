@@ -168,7 +168,7 @@ public class SearchController(
     }
 
     internal static bool AllIndexersUnavailable(IReadOnlyList<IndexerOutcome> outcomes)
-        => outcomes.Count > 0 && outcomes.All(outcome => !outcome.Succeeded);
+        => outcomes.Count > 0 && outcomes.All(outcome => !outcome.Succeeded && outcome.ItemCount == 0);
 
     // ---- /search mapping -----------------------------------------------------------
 

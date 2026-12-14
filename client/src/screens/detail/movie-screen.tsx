@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 
 import { useMovieDetail, useVersions, useWatchRefreshOnFocus } from '@/browse/queries';
 import { useTitlePreview } from '@/browse/title-open';
+import { movieWorkId } from '@/lib/work-id';
 
 import {
   ResumeProgress,
@@ -59,7 +60,7 @@ export function MovieScreen() {
   const about = useAboutSheet(
     tmdbId !== undefined ? { kind: 'movie', tmdbId, title: movie.data?.title ?? '' } : null
   );
-  const versions = useVersions(movie.data?.workId, true);
+  const versions = useVersions(movieWorkId(tmdbId));
   const watched = useWatchedToggle({
     ids: movie.data?.workId ? [movie.data.workId] : [],
     played: !!movie.data?.watch.played,

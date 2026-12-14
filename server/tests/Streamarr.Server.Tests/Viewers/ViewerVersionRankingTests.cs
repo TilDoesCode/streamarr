@@ -105,6 +105,13 @@ public sealed class ViewerVersionRankingTests(ViewerCatalogFactory factory) : IC
             Assert.True(flagged.GetProperty("ageKnown").GetBoolean());
             Assert.True(flagged.GetProperty("beyondRetention").GetBoolean());
             Assert.Equal(age - 1, flagged.GetProperty("retentionDays").GetInt32());
+
+            factory.Clock.Advance(TimeSpan.FromSeconds(601));
+            var stale = await OkAsync(viewer, Languages);
+            Assert.True(stale.GetProperty("fromCache").GetBoolean());
+            Assert.True(stale.GetProperty("stale").GetBoolean());
+            Assert.Equal(age - 1, stale.GetProperty("retentionDays").GetInt32());
+            Assert.True(stale.GetProperty("versions")[0].GetProperty("beyondRetention").GetBoolean());
         }
         finally
         {
@@ -443,7 +450,7 @@ public sealed class ViewerVersionRankingTests(ViewerCatalogFactory factory) : IC
     [Fact]
     public async Task CachedOnly_OnAMiss_AnswersEmptyWithCacheMiss_WithoutSearching_AndOnAHit_TheRankedList()
     {
-        factory.Clock.Advance(TimeSpan.FromSeconds(601));
+        factory.Clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
         using var viewer = await ViewerAsync("cached");
         var searches = factory.Newznab.Searches;
 

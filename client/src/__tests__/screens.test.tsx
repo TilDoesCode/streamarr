@@ -1232,24 +1232,35 @@ describe('Version picker', () => {
     expect(mockMovieMounts.count).toBe(mounts + 1);
   });
 
+  it('asks for versions before the movie detail responds', async () => {
+    const versions = jest.fn(() =>
+      json(200, { workId: movie.workId, versions: [version(1, true, 'direct')] })
+    );
+    handlers['/api/v1/viewer/catalog/movies/123'] = never;
+    handlers[`/api/v1/viewer/catalog/works/${movie.workId}/versions`] = versions;
+    await open('/movie/123');
+    await waitFor(() => expect(versions).toHaveBeenCalled(), WAIT);
+    expect(screen.queryByTestId('movie-play')).toBeNull();
+  });
+
   it('shows a skeleton while versions load', async () => {
     handlers['/api/v1/viewer/catalog/works/tmdb-movie-123/versions'] = never;
     await open('/versions/tmdb-movie-123?title=Sintel');
     expect((await screen.findAllByTestId('versions-loading', {}, WAIT)).length).toBeGreaterThan(0);
   });
 
-  it('keeps the main button and adds Versions only once the versions arrived (TV focus)', async () => {
+  it('keeps the Versions control and main-button focus while versions load', async () => {
     let answer: (response: Response) => void = () => undefined;
     const pending = new Promise<Response>((resolve) => (answer = resolve));
     handlers['/api/v1/viewer/catalog/works/tmdb-movie-123/versions'] = () =>
       pending.then((response) => response.clone());
     await open('/movie/123');
     const main = await screen.findByTestId('movie-play', {}, WAIT);
-    expect(screen.queryByTestId('movie-versions')).toBeNull();
+    const versions = screen.getByTestId('movie-versions');
     await act(async () => answer(json(200, { workId: 'tmdb-movie-123', versions: [] })));
     const none = await screen.findByTestId('movie-no-versions', {}, WAIT);
     expect(none).toBe(main);
-    expect(screen.queryByTestId('movie-versions')).toBeNull();
+    expect(screen.getByTestId('movie-versions')).toBe(versions);
   });
 
   it('shows an error with retry', async () => {
@@ -1376,6 +1387,26 @@ describe('Version sheet', () => {
     const error = await screen.findByTestId('versions-error', {}, WAIT);
     await user.press(within(error).getByRole('button'));
     expect(await screen.findByTestId('versions-empty', {}, WAIT)).toBeOnTheScreen();
+  });
+
+  it('keeps a partial list visible and only rechecks it once', async () => {
+    let calls = 0;
+    let finish: (value: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => (finish = resolve));
+    const reply = (versions: ReturnType<typeof version>[]) =>
+      json(200, { workId: movie.workId, versions, incomplete: true, retryAfterSeconds: 1 });
+    handlers[`/api/v1/viewer/catalog/works/${movie.workId}/versions`] = () => {
+      calls++;
+      return calls === 1 ? reply([version(1, true, 'direct')]) : pending.then((r) => r.clone());
+    };
+    await open('/versions/tmdb-movie-123?title=Sintel');
+    expect(await screen.findByTestId('version-1', {}, WAIT)).toBeOnTheScreen();
+    await waitFor(() => expect(calls).toBe(2), WAIT);
+    expect(screen.getByTestId('version-1')).toBeOnTheScreen();
+    await act(async () => finish(reply([version(1, true, 'direct'), version(2, false, 'remux')])));
+    expect(await screen.findByTestId('version-2', {}, WAIT)).toBeOnTheScreen();
+    await sleep(1150);
+    expect(calls).toBe(2);
   });
 
   it('labels the entry "Details" for a single version', async () => {

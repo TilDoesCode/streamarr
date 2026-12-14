@@ -33,9 +33,11 @@ export function VersionSummary({
   kind,
   onOpen,
   local,
+  unavailable = false,
 }: {
   workId: string | null | undefined;
   watch?: PlayWatchState;
+  unavailable?: boolean;
   /** Names the subject of the empty state (a series plays one episode, not "this title"). */
   kind?: 'movie' | 'episode';
   onOpen: () => void;
@@ -44,7 +46,7 @@ export function VersionSummary({
 }) {
   const { t } = useTranslation();
   const design = useDesign();
-  const versions = useVersions(workId);
+  const versions = useVersions(workId, !unavailable);
   const list = versions.data?.versions ?? [];
   // The version Play/Resume starts (same rule as the large screens' chip row).
   const target = playTarget(list, watch, resumeSeconds(watch) ? 'resume' : 'play');
@@ -56,7 +58,7 @@ export function VersionSummary({
     : undefined;
 
   let body;
-  if (versions.data === undefined && versions.error && !onDevice) {
+  if (!unavailable && versions.data === undefined && versions.error && !onDevice) {
     const error = toAppError(versions.error);
     body = (
       <FormMessage
@@ -73,7 +75,7 @@ export function VersionSummary({
         }
       />
     );
-  } else if (versions.data === undefined && !onDevice) {
+  } else if (!unavailable && versions.data === undefined && !onDevice) {
     body = (
       <View
         testID="versions-summary-loading"
@@ -195,7 +197,11 @@ export function VersionSummary({
     );
   }
 
-  return <View testID="versions-section">{body}</View>;
+  return (
+    <View testID="versions-section" style={{ minHeight: design.px(104) }}>
+      {body}
+    </View>
+  );
 }
 
 const RADIUS = 20;

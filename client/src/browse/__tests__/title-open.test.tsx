@@ -33,6 +33,11 @@ jest.mock('@/accounts/accounts-provider', () => ({ useActiveAccount: () => mockA
 jest.mock('@/api/client', () => ({
   unwrap: (request: Promise<{ data: unknown }>) => request.then((result) => result.data),
 }));
+const mockPrefetchVersions = jest.fn(async (_workId: string) => undefined);
+jest.mock('../queries', () => ({
+  ...jest.requireActual('../queries'),
+  usePrefetchCachedVersions: () => mockPrefetchVersions,
+}));
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 
@@ -67,6 +72,7 @@ beforeEach(() => {
   pending = [];
   GET.mockClear();
   mockPush.mockClear();
+  mockPrefetchVersions.mockClear();
   queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: 60_000, retry: false } },
   });
@@ -84,12 +90,13 @@ describe('prefetchTitle', () => {
   });
 
   it('a deep-linked season loads alongside the series, not after it', async () => {
-    const done = prefetchTitle(queryClient, context, {
-      kind: 'series',
-      tmdbId: 7,
-      season: 2,
-      episode: 3,
-    });
+    const done = prefetchTitle(
+      queryClient,
+      context,
+      { kind: 'series', tmdbId: 7, season: 2, episode: 3 },
+      mockPrefetchVersions
+    );
+    expect(mockPrefetchVersions).toHaveBeenCalledWith('tmdb-tv-7-s02e03');
     expect(requested().sort()).toEqual([
       '/api/v1/viewer/catalog/series/7',
       '/api/v1/viewer/catalog/series/7/seasons/2',
@@ -130,6 +137,7 @@ describe('usePrefetchTitle', () => {
     expect(GET).not.toHaveBeenCalled();
     await act(async () => void jest.advanceTimersByTime(1));
     expect(requested()).toEqual(['/api/v1/viewer/catalog/movies/2']);
+    expect(mockPrefetchVersions).toHaveBeenCalledWith('tmdb-movie-2');
   });
 
   it('cancel (blur) and unmount drop a pending prefetch', async () => {
