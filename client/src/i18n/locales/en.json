@@ -137,16 +137,19 @@
         "rose": "Rose",
         "slate": "Slate"
       },
-      "nameBlank": "A name can’t be only spaces. Leave the field empty to use {username}."
+      "nameBlank": "A name can’t be only spaces. Leave the field empty to use {username}.",
+      "title": "Profile",
+      "summary": "Shown as {name}"
     },
     "about": {
       "title": "About",
-      "appVersion": "App version",
       "device": "Device",
       "server": "Server",
       "address": "Address",
       "serverVersion": "Server version",
-      "unavailable": "Unavailable"
+      "unavailable": "Unavailable",
+      "app": "App and device",
+      "name": "Name"
     },
     "developer": {
       "title": "Developer",
@@ -175,7 +178,10 @@
       "signedOutOthers": "{count, plural, =0 {No other devices were signed in} one {One device signed out} other {# devices signed out}}",
       "signOutOthersTitle": "{count, plural, one {Sign out the other device?} other {Sign out all # other devices?}}",
       "signOutOthersMessage": "They need to sign in again to keep watching. This device stays signed in.",
-      "signOutOthersConfirm": "Sign out"
+      "signOutOthersConfirm": "Sign out",
+      "manage": "Signed-in devices",
+      "count": "{count, plural, one {# device} other {# devices}}",
+      "hint": "See where you are signed in"
     },
     "security": {
       "title": "Sign-in and security",
@@ -193,8 +199,6 @@
       "emailNone": "No address yet",
       "emailPending": "{email} waiting for the code",
       "emailUnverified": "{email} · not verified",
-      "changeEmail": "Change",
-      "addEmail": "Add",
       "newEmail": "New e-mail address",
       "emailRemoveHint": "Leave empty to remove the address.",
       "sendCode": "Send code",
@@ -209,8 +213,6 @@
       "twoFactor": "Two-step verification",
       "twoFactorOn": "{count, plural, one {On · # recovery code left} other {On · # recovery codes left}}",
       "twoFactorOff": "Off",
-      "setUp": "Set up",
-      "manage": "Manage",
       "continue": "Continue",
       "scan": "Scan this QR code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows.",
       "qrLabel": "QR code for your authenticator app",
@@ -225,7 +227,9 @@
       "recoverySaved": "I saved them"
     },
     "playback": {
-      "title": "Playback"
+      "title": "Playback",
+      "quality": "Version choice",
+      "deviceAndServer": "Device and server"
     },
     "rankingProfile": {
       "title": "Ranking profile",
@@ -544,11 +548,20 @@
           "hd": "1080p and 4K will buffer; 720p plays.",
           "tooSlow": "Even 720p may buffer."
         }
-      },
-      "summary": "Server status, speed test and diagnostics"
+      }
     },
     "app": {
-      "title": "App"
+      "title": "App",
+      "preferences": "On this device"
+    },
+    "overview": {
+      "accountHint": "Profile, sign-in and devices",
+      "twoFactorOn": "Two-step verification on",
+      "twoFactorOff": "Two-step verification off",
+      "appSummary": "{language} · Performance: {performance}",
+      "updateReady": "Update ready",
+      "aboutSummary": "App {app} · Server {server}",
+      "loading": "…"
     }
   },
   "onboarding": {
@@ -1520,7 +1533,6 @@
     "reasonLabel": "Reason: {reason}"
   },
   "serviceStatus": {
-    "sectionTitle": "Server status",
     "category": {
       "usenet": {
         "down": "Usenet provider outage",
@@ -1580,7 +1592,6 @@
     },
     "checkedAt": "Last checked {time}",
     "checkAgain": "Check again",
-    "openDiagnostics": "Connection & diagnostics",
     "tabDot": "Server problem"
   },
   "appUpdate": {
@@ -2347,7 +2358,8 @@
       "removeAllTitle": "Delete all downloads of this profile?",
       "removeAllMessage": "{count, plural, one {# download} other {# downloads}} ({size}) are deleted from this device. You can download them again later.",
       "removeAllConfirm": "Delete all",
-      "removedAll": "All downloads deleted"
+      "removedAll": "All downloads deleted",
+      "wifiOnlyShort": "Wi-Fi only"
     },
     "notification": {
       "episode": "{series} · S{season}, E{episode}"
