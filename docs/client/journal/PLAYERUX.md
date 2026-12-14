@@ -40,3 +40,17 @@ Metro 8087. Own simulator `sa-playerux-sim`.
 - Tooling: `devworld.sh start` fails here with `nohup: can't detach from console`; a PATH shim `nohup` → `exec "$@"`
   works. Argent only discovers known CDP ports, so web screenshots use a small CDP script (headless Chromium).
   CocoaPods needs `LANG=en_US.UTF-8` (Ruby 4 unicode_normalize error otherwise).
+- Landscape phones (tight + wide: maxWidth > 1.3 × maxHeight): the first web capture showed 3 rows of buttons
+  eating the whole card (only the title left). Now the cause scrolls on the left and small buttons stack in a
+  38 % column on the right (`ErrorActions column size="sm"`).
+- **iOS root cause (B)**: verified on `sa-playerux-sim` (iPhone 17, iOS 27): `StatusBarManager.setHidden(true)`
+  evaluated in the running app changes nothing — under the UIScene life cycle (`plugins/with-ios-scene.js`)
+  `UIApplication setStatusBarHidden:` / `setStatusBarStyle:` are no-ops, so expo-status-bar/RN StatusBar cannot hide
+  the bar. Fix: `ios.infoPlist.UIViewControllerBasedStatusBarAppearance: true`, the player sets react-native-screens'
+  `statusBarHidden` on its own screen via `navigation.setOptions` (false in PiP/background/unmount); the root
+  `<StatusBar style="light" />` renders only off iOS (with VC-based appearance RN's StatusBarManager would RCTLogError;
+  the dark `userInterfaceStyle` already gives light content). Android keeps expo-status-bar + NavigationBar.
+- Dev client vs. Metro under load: the dev launcher times out on the manifest because the CLI computes the
+  fingerprint runtime version per request (12–25 s here). Workaround for this session only (not committed): a
+  local `runtimeVersion: process.env.PLAYERUX_LOCAL_RUNTIME ?? { policy: 'fingerprint' }` in app.config.ts with the
+  value printed by the manifest. Simulator keyboard is German: type `>` to get `:` in URLs.
