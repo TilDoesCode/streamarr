@@ -48,7 +48,8 @@ it('C1-24: the mounted ProgressSync sends queued progress at launch and again on
   let healthy = true;
   const monitor = new ConnectivityMonitor({ probe: async () => healthy });
   const queryClient = new QueryClient();
-  enqueueProgress(anna.id, report(10), Date.parse('2026-11-01T10:00:00Z'));
+  const t0 = Math.floor(Date.now() / 1000) * 1000 - 2 * 86_400_000;
+  enqueueProgress(anna.id, report(10), t0);
   const view = await render(
     <DesignProvider>
       <ToastProvider>
@@ -61,12 +62,12 @@ it('C1-24: the mounted ProgressSync sends queued progress at launch and again on
     </DesignProvider>
   );
   await waitFor(() => expect(sent).toHaveLength(1));
-  expect(sent[0]!.occurredAt).toBe('2026-11-01T10:00:00.000Z');
+  expect(sent[0]!.occurredAt).toBe(new Date(t0).toISOString());
 
   healthy = false;
   await act(() => monitor.retry());
   expect(monitor.offline).toBe(true);
-  enqueueProgress(anna.id, report(20), Date.parse('2026-11-02T10:00:00Z'));
+  enqueueProgress(anna.id, report(20), t0 + 86_400_000);
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
@@ -75,7 +76,7 @@ it('C1-24: the mounted ProgressSync sends queued progress at launch and again on
   healthy = true;
   await act(() => monitor.retry());
   await waitFor(() => expect(sent).toHaveLength(2));
-  expect(sent[1]!.occurredAt).toBe('2026-11-02T10:00:00.000Z');
+  expect(sent[1]!.occurredAt).toBe(new Date(t0 + 86_400_000).toISOString());
   expect(pendingProgress(anna.id)).toBe(0);
   monitor.stop();
   queryClient.clear();

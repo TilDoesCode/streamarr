@@ -32,21 +32,23 @@ const report = (event: 'start' | 'progress' | 'stop', seconds: number): Progress
 
 let n = 0;
 const account = () => `sync${(n += 1)}`;
+const t0 = Math.floor(Date.now() / 1000) * 1000 - 86_400_000;
+const iso = (s: number) => new Date(t0 + s * 1000).toISOString();
 
 describe('app-wide progress sync (DL)', () => {
   it('sends queued reports in order with the time they really happened', async () => {
     const id = account();
-    enqueueProgress(id, report('start', 0), Date.parse('2026-11-01T10:00:00Z'));
-    enqueueProgress(id, report('progress', 10), Date.parse('2026-11-01T10:00:10Z'));
-    enqueueProgress(id, report('progress', 20), Date.parse('2026-11-01T10:00:20Z'));
-    enqueueProgress(id, report('stop', 25), Date.parse('2026-11-01T10:00:25Z'));
+    enqueueProgress(id, report('start', 0), t0);
+    enqueueProgress(id, report('progress', 10), t0 + 10_000);
+    enqueueProgress(id, report('progress', 20), t0 + 20_000);
+    enqueueProgress(id, report('stop', 25), t0 + 25_000);
     expect(pendingProgress(id)).toBe(3);
     const { client, sent } = fakeClient();
     await flushAllProgress([{ id, signedIn: true }], () => client);
     expect(sent.map((item) => [item.event, item.occurredAt])).toEqual([
-      ['start', '2026-11-01T10:00:00.000Z'],
-      ['progress', '2026-11-01T10:00:20.000Z'],
-      ['stop', '2026-11-01T10:00:25.000Z'],
+      ['start', iso(0)],
+      ['progress', iso(20)],
+      ['stop', iso(25)],
     ]);
     expect(pendingProgress(id)).toBe(0);
   });
