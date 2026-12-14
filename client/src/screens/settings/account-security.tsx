@@ -440,7 +440,8 @@ function SecurityFormPage({
   const design = useDesign();
   const router = useRouter();
   const me = useMe();
-  const done = () => router.back();
+  // Opened by URL (web reload, deep link) there is nothing to go back to.
+  const done = () => (router.canGoBack() ? router.back() : router.replace('/settings/account'));
   return (
     <SettingsPage
       title={title}

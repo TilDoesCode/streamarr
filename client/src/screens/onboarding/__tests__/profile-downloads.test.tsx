@@ -24,7 +24,7 @@ afterEach(clearWorld);
 it("signing out asks about the profile's downloads; delete removes only that profile's", async () => {
   const user = userEvent.setup();
   const test = installOfflineLibrary();
-  const { router } = await open('/settings');
+  const { router } = await open('/settings/account');
   await user.press(await screen.findByTestId('settings-sign-out', {}, WAIT));
   await user.press(screen.getAllByRole('button', { name: /sign out/i }).at(-1)!);
   expect(await screen.findByTestId('account-downloads-dialog', {}, WAIT)).toBeOnTheScreen();

@@ -62,7 +62,7 @@ it('"Delete downloads" shows progress only while the server is told; a transfer 
       return noContent();
     };
 
-  const { router } = await open('/settings');
+  const { router } = await open('/settings/account');
   await user.press(await screen.findByTestId('settings-sign-out', {}, WAIT));
   await user.press(screen.getAllByRole('button', { name: /sign out/i }).at(-1)!);
   await user.press(await screen.findByTestId('account-downloads-delete', {}, WAIT));

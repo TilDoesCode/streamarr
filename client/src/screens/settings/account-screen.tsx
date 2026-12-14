@@ -119,7 +119,11 @@ export function ProfileScreen() {
     <SettingsPage title={t('settings.profile.edit')} testID="settings-profile-screen">
       <SettingsSection testID="settings-profile-card" pageTop>
         <View style={{ padding: design.space.md }}>
-          <ProfileEditor onDone={() => router.back()} />
+          <ProfileEditor
+            onDone={() =>
+              router.canGoBack() ? router.back() : router.replace('/settings/account')
+            }
+          />
         </View>
       </SettingsSection>
     </SettingsPage>
