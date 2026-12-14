@@ -8,6 +8,7 @@ import { useConnectivity } from '@/connectivity/provider';
 import { downloadEngine, platformSupportsDownloads, type DownloadEngine } from '@/downloads/engine';
 import i18n from '@/i18n';
 import { serverOfAccountKey } from '@/lib/server-clock';
+import { scopedStorageId } from '@/lib/storage';
 import { profileOrFallback } from '@/player/caps-fallback';
 import { loadDeviceCaps } from '@/player/device-profile';
 
@@ -44,7 +45,7 @@ let defaultStore: DownloadStore | undefined;
 export function getDefaultDownloadStore(): DownloadStore {
   defaultStore ??= new DownloadStore({
     storage: platformSupportsDownloads()
-      ? createMMKV({ id: DOWNLOADS_STORAGE_ID })
+      ? createMMKV({ id: scopedStorageId(DOWNLOADS_STORAGE_ID) })
       : createMemoryDownloadsStorage(),
   });
   return defaultStore;

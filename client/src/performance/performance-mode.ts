@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 import { hostDevice, type HostDevice } from '@modules/host-system';
 
-import { deviceSettings } from '@/lib/storage';
+import { profileSettings } from '@/lib/storage';
 
 /** Settings choice: `auto` decides from the hardware, `on`/`off` force the lite UI. */
 export type PerformancePreference = 'auto' | 'off' | 'on';
@@ -80,13 +80,13 @@ let storeListener: { remove: () => void } | null = null;
 /** Per device (MMKV), not per account. */
 export function readPerformancePreference(): PerformancePreference {
   if (cached) return cached;
-  const stored = deviceSettings.getString(STORAGE_KEY);
+  const stored = profileSettings.getString(STORAGE_KEY);
   return (cached = isPreference(stored) ? stored : 'auto');
 }
 
 export function writePerformancePreference(preference: PerformancePreference): void {
-  if (preference === 'auto') deviceSettings.remove(STORAGE_KEY);
-  else deviceSettings.set(STORAGE_KEY, preference);
+  if (preference === 'auto') profileSettings.remove(STORAGE_KEY);
+  else profileSettings.set(STORAGE_KEY, preference);
   changed();
 }
 
@@ -97,7 +97,7 @@ function changed() {
 }
 
 export function subscribePerformancePreference(onChange: () => void): () => void {
-  storeListener ??= deviceSettings.addOnValueChangedListener((key) => {
+  storeListener ??= profileSettings.addOnValueChangedListener((key) => {
     if (key === STORAGE_KEY) changed();
   });
   subscribers.add(onChange);

@@ -24,6 +24,7 @@ import { ErrorState, type ErrorAction } from '@/components/states/error-state';
 import { Text } from '@/components/ui/text';
 import { detailHref, isDetailOf, openerLeaf, playHref } from '@/navigation/routes';
 import { useScreenTitle } from '@/navigation/screen-title';
+import { onProfileSwitch } from '@/lib/profile-switch';
 
 import { leavePlayer, useHintDismiss, usePlayerBack } from './player-tv-back';
 import { rememberedAudioLanguage } from '@/player/audio-preference';
@@ -265,6 +266,12 @@ export function PlayScreen() {
   // A stream gives way to the offline shell when the server goes away; a downloaded file keeps playing.
   useEffect(
     () => (controller && !controller.isLocal ? holdStreamPlayback() : undefined),
+    [controller]
+  );
+
+  // A Streamybox profile switch stops the player (and its stop report) before the app reloads.
+  useEffect(
+    () => (controller ? onProfileSwitch(() => controller.stop()) : undefined),
     [controller]
   );
 

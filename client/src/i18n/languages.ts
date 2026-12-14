@@ -1,6 +1,6 @@
 import type { Locale } from 'expo-localization';
 
-import { deviceSettings } from '@/lib/storage';
+import { profileSettings } from '@/lib/storage';
 
 export const SUPPORTED_LANGUAGES = ['en', 'de'] as const;
 export type Language = (typeof SUPPORTED_LANGUAGES)[number];
@@ -34,17 +34,17 @@ export function resolveLanguage(
 }
 
 export function readLanguagePreference(): LanguagePreference {
-  const stored = deviceSettings.getString(STORAGE_KEY);
+  const stored = profileSettings.getString(STORAGE_KEY);
   return isLanguage(stored) ? stored : 'system';
 }
 
 export function writeLanguagePreference(preference: LanguagePreference): void {
-  if (preference === 'system') deviceSettings.remove(STORAGE_KEY);
-  else deviceSettings.set(STORAGE_KEY, preference);
+  if (preference === 'system') profileSettings.remove(STORAGE_KEY);
+  else profileSettings.set(STORAGE_KEY, preference);
 }
 
 export function subscribeLanguagePreference(onChange: () => void): () => void {
-  const listener = deviceSettings.addOnValueChangedListener((key) => {
+  const listener = profileSettings.addOnValueChangedListener((key) => {
     if (key === STORAGE_KEY) onChange();
   });
   return () => listener.remove();

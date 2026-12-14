@@ -4,6 +4,7 @@ import { unwrap, type ApiClient } from '@/api/client';
 import { isAppError, type AppError } from '@/api/errors';
 import type { components } from '@/api/schema';
 import { serverNow, serverStamp, type ServerStamp } from '@/lib/server-clock';
+import { scopedStorageId } from '@/lib/storage';
 import { TICKS_PER_SECOND } from '@/player/playback-api';
 import { deliveryIssuesOf, type DeliveryIssue } from '@/player/recovery/delivery';
 
@@ -31,7 +32,7 @@ type Entry = {
 let sequence = 0;
 const entryId = (at: number) => `${at.toString(36)}-${(sequence += 1).toString(36)}`;
 
-const storage = createMMKV({ id: 'streamarr.progress-queue' });
+const storage = createMMKV({ id: scopedStorageId('streamarr.progress-queue') });
 const KEY = 'pending';
 /** Heartbeats of one playback collapse, so this holds weeks of offline viewing. */
 const MAX_ENTRIES = 500;
