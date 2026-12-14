@@ -138,7 +138,7 @@ async function openSettings() {
     }
   );
   store.setActive(anna.id);
-  await renderRouter({ _layout: RootLayout, ...appRoutes }, { initialUrl: '/settings' });
+  await renderRouter({ _layout: RootLayout, ...appRoutes }, { initialUrl: '/settings/playback' });
 }
 
 beforeEach(async () => {

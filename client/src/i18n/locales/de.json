@@ -224,7 +224,9 @@
       "newRecoveryCodes": "Neue Wiederherstellungscodes",
       "recoveryTitle": "Speichere deine Wiederherstellungscodes",
       "recoveryMessage": "Jeder Code meldet dich einmal an, falls du dein Smartphone verlierst. Sie werden nur jetzt angezeigt.",
-      "recoverySaved": "Gespeichert"
+      "recoverySaved": "Gespeichert",
+      "twoFactorIntro": "Beim Anmelden fragt Streamarr zusätzlich nach einem Code aus deiner Authenticator-App. Derzeit: {state}",
+      "emailIntro": "Für Anmeldecodes und zum Zurücksetzen des Passworts. Derzeit: {state}"
     },
     "playback": {
       "title": "Wiedergabe",

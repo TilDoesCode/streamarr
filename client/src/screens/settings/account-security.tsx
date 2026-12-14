@@ -494,7 +494,7 @@ export function EmailScreen() {
   return (
     <SecurityFormPage
       title={t('settings.security.email')}
-      intro={(profile) => emailStatus(t, profile)}
+      intro={(profile) => t('settings.security.emailIntro', { state: emailStatus(t, profile) })}
       testID="settings-email-screen">
       {(profile, done) => <EmailForm profile={profile} onDone={done} />}
     </SecurityFormPage>
@@ -506,7 +506,9 @@ export function TwoFactorScreen() {
   return (
     <SecurityFormPage
       title={t('settings.security.twoFactor')}
-      intro={(profile) => twoFactorStatus(t, profile)}
+      intro={(profile) =>
+        t('settings.security.twoFactorIntro', { state: twoFactorStatus(t, profile) })
+      }
       testID="settings-two-factor-screen">
       {(profile, done) => <TwoFactorForm enabled={!!profile.twoFactorEnabled} onDone={done} />}
     </SecurityFormPage>

@@ -224,7 +224,9 @@
       "newRecoveryCodes": "New recovery codes",
       "recoveryTitle": "Save your recovery codes",
       "recoveryMessage": "Each code signs you in once if you lose your phone. They are shown only now.",
-      "recoverySaved": "I saved them"
+      "recoverySaved": "I saved them",
+      "twoFactorIntro": "Signing in also asks for a code from your authenticator app. Currently: {state}",
+      "emailIntro": "Used for sign-in codes and password resets. Currently: {state}"
     },
     "playback": {
       "title": "Playback",

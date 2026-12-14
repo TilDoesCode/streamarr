@@ -9,8 +9,8 @@ import { useScreenTitle } from '@/navigation/screen-title';
 import { useShell } from '@/shell/use-shell';
 import { gutterPadding, useDesign } from '@/theme';
 
-/** Content width of a Settings sub-page in the large shell (mockup points). */
-export const SETTINGS_PAGE_WIDTH = 1280;
+/** Large shell column incl. gutters in mockup points: 1368 of content on TV (the left gutter is 168, the right 64). */
+export const SETTINGS_MAX_WIDTH = 1600;
 
 /** A pushed Settings page: native header on phones, back control and heading on the page elsewhere. */
 export function SettingsPage({
@@ -42,7 +42,7 @@ export function SettingsPage({
         ...gutterPadding(design),
         gap: design.layout.sectionGap,
         width: '100%',
-        maxWidth: shell.large ? shell.s(SETTINGS_PAGE_WIDTH) : design.layout.maxContentWidth,
+        maxWidth: shell.large ? shell.s(SETTINGS_MAX_WIDTH) : design.layout.maxContentWidth,
       }}
       snapToAlignment={design.isTV ? 'item' : undefined}
       snapToItemPadding={design.isTV ? design.layout.edgeVertical : undefined}>

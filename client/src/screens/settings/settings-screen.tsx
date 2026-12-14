@@ -35,6 +35,7 @@ import { useMe, useSessions } from './account-security';
 import { useAppSummary } from './app-screen';
 import { useDownloadsSummary } from './downloads-section';
 import { currentRankingLabel, useRankingProfile } from './ranking-profile';
+import { SETTINGS_MAX_WIDTH } from './settings-page';
 
 // Native tabs keep Settings mounted: coming back refetches profile, security and devices (mount uses refetchOnMount).
 function useRefetchAccountOnRefocus() {
@@ -49,9 +50,6 @@ function useRefetchAccountOnRefocus() {
     }, [queryClient, account.id])
   );
 }
-
-/** Large shell column incl. gutters in mockup points: 1368 of content on TV (the left gutter is 168, the right 64). */
-const SETTINGS_MAX_WIDTH = 1600;
 
 /** Settings tab: the active profile, then one row per category with a one-line summary; each opens its own page. */
 export function SettingsScreen() {
