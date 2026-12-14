@@ -89,6 +89,38 @@ jniLibs packaging. The bundle is git-ignored; a prebuild without it fails with t
 `STREAMARR_EMBEDDED_SERVER=0` (phone builds) leaves the module out entirely so `embeddedServer.supported`
 is `false`. Dev builds have `/dev/server` (Settings → About → Developer) to start the server and read its log.
 
+## Streamybox profiles
+
+Streamybox shares Streamarr's app data across its profiles (the built-in server lives there), so the app separates
+each person's state itself. `modules/host-system` reads Streamybox's read-only current-profile contract v1 (provider
+`dev.streamybox.profiles.current`, permission `dev.streamybox.permission.PROFILE_READ`, granted to Streamarr's release
+signer by `knownSigner`; Streamybox docs/36) synchronously at startup and forwards its `dev.streamybox.profiles.CHANGED`
+broadcast (receiver registered at runtime, sender must hold Streamybox's signature permission).
+
+- **Per profile** (`scopedStorageId` / `profileSettings` in `src/lib/storage.ts`, suffix `.p-<profile id>`): account
+  list and last-used account, session tokens (SecureStore), React Query cache, recent searches, progress queue,
+  downloads index, language, performance mode, library tab, audio language and stats overlay preferences.
+- **Device-wide** (`deviceSettings`): bandwidth measurements, server clock offsets, player capability overrides, the
+  crash breadcrumb, the download engine's Wi-Fi/concurrency settings (last profile wins) and everything of the built-in
+  server (native settings and files).
+- **Downloads**: the index is per profile and so are the files: the native engine is shared, but each profile sees only
+  its own tasks and files under `profiles/<profile id>/` of the volume root (`src/downloads/engine/profile-scope.ts`), so
+  no profile sweeps or plays another's downloads. A title downloaded in two profiles is stored twice (no dedupe).
+- **Migration**: the first profile seen with the contract adopts the existing un-namespaced data (global key
+  `streamybox.legacyProfile`, written once) and keeps today's ids and paths; every other profile starts empty and
+  onboarding finds the built-in/local server as usual.
+- **Switch**: on CHANGED, and whenever the app comes to the front, the app re-reads the profile; if it differs from the
+  one the JS runtime started in, the player stops (stop report included, at most 3 s) and the JS app reloads
+  (`expo-updates` `reloadAsync`, `DevSettings.reload` in dev builds), so every store reopens in the new namespace. The
+  process and the built-in server keep running.
+- **Fallbacks**: other platforms, Android without Streamybox, an OS without the contract or a missing grant keep exactly
+  today's shared stores. If the contract exists but cannot be read, the app opens an empty `unavailable` namespace
+  (never another profile's data) and reloads once the profile can be read.
+- Data of a deleted Streamybox profile stays in its namespace until Streamarr's app data is cleared.
+- Testing on an emulator: a Streamybox profiles build with `ORG_GRADLE_PROJECT_streamyboxProfileReadDevCerts=<sha256 of
+a disposable signer>` and a Streamarr release build signed with that signer (`STREAMARR_ANDROID_KEYSTORE…`), see
+  `docs/client/journal/PROFILES.md`.
+
 ## iOS sideloading (AltStore / SideStore) and OTA updates
 
 iOS builds are distributed unsigned; AltStore, SideStore or Sideloadly re-sign them with the user's Apple ID.

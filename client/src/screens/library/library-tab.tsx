@@ -5,7 +5,7 @@ import { Platform } from 'react-native';
 
 import type { LibraryKind } from '@/browse/library';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { deviceSettings } from '@/lib/storage';
+import { profileSettings } from '@/lib/storage';
 
 import { LibraryScreen } from './library-screen';
 
@@ -21,7 +21,7 @@ const kindOf = (value: unknown): LibraryKind | undefined =>
 
 /** The segment the Library tab opens on: the last choice on this device (Movies at first). */
 export function readLibraryKind(): LibraryKind {
-  return kindOf(deviceSettings.getString(KIND_KEY)) ?? 'movie';
+  return kindOf(profileSettings.getString(KIND_KEY)) ?? 'movie';
 }
 
 /** Library tab: "Library" with a Movies | Series switch; `?kind=` (deep links to /movies, /series) picks the segment. */
@@ -37,11 +37,11 @@ export function LibraryTab() {
     if (linked) setKind(linked);
   }
   useEffect(() => {
-    if (linked) deviceSettings.set(KIND_KEY, linked);
+    if (linked) profileSettings.set(KIND_KEY, linked);
   }, [linked]);
   const choose = (next: LibraryKind) => {
     setKind(next);
-    deviceSettings.set(KIND_KEY, next);
+    profileSettings.set(KIND_KEY, next);
     if (linked) router.setParams({ kind: next });
   };
   return (

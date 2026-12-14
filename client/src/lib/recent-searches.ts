@@ -1,13 +1,15 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { createMMKV, deleteMMKV, type MMKV } from 'react-native-mmkv';
 
+import { scopedStorageId } from '@/lib/storage';
+
 export const MAX_RECENT = 8;
 const KEY = 'recent';
 const stores = new Map<string, MMKV>();
 const listeners = new Set<() => void>();
 const snapshots = new Map<string, readonly string[]>();
 
-const storageId = (accountId: string) => `streamarr.recent.${accountId}`;
+const storageId = (accountId: string) => scopedStorageId(`streamarr.recent.${accountId}`);
 
 function store(accountId: string): MMKV {
   let mmkv = stores.get(accountId);

@@ -11,6 +11,14 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class HostSystemModule : Module() {
+  private var receiver: android.content.BroadcastReceiver? = null
+
+  private fun unregister() {
+    val current = receiver ?: return
+    receiver = null
+    runCatching { appContext.reactContext?.unregisterReceiver(current) }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("HostSystem")
 
@@ -22,6 +30,28 @@ class HostSystemModule : Module() {
     Constant("device") {
       appContext.reactContext?.let { HostSystem.device(it) } ?: emptyMap<String, Any?>()
     }
+
+    // The Streamybox profile the JS runtime starts in: every per-person store opens in its namespace.
+    Constant("profile") {
+      appContext.reactContext?.let { StreamyboxProfile.read(it) } ?: mapOf("state" to "none")
+    }
+
+    Function("readProfile") {
+      appContext.reactContext?.let { StreamyboxProfile.read(it, attempts = 1) } ?: mapOf("state" to "none")
+    }
+
+    Events("onProfileChanged")
+
+    OnStartObserving {
+      val context = appContext.reactContext ?: return@OnStartObserving
+      if (receiver == null) receiver = StreamyboxProfile.register(context) { intent ->
+        sendEvent("onProfileChanged", mapOf("profileId" to intent.getStringExtra("profileId"), "generation" to intent.getStringExtra("generation")))
+      }
+    }
+
+    OnStopObserving { unregister() }
+
+    OnDestroy { unregister() }
   }
 }
 
