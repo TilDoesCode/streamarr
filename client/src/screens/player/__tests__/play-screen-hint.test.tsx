@@ -75,7 +75,11 @@ jest.mock('@/accounts/accounts-provider', () => ({
 }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ playbackId: 'new', workId: 'tmdb-movie-1', title: 'Sintel' }),
-  useNavigation: () => ({ getState: () => ({ routes: [] }), dispatch: jest.fn() }),
+  useNavigation: () => ({
+    getState: () => ({ routes: [] }),
+    dispatch: jest.fn(),
+    setOptions: jest.fn(),
+  }),
   useRouter: () => mockRouter,
 }));
 jest.mock('expo-router/react-navigation', () => ({

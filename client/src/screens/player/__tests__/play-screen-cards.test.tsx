@@ -133,7 +133,11 @@ jest.mock('@/accounts/accounts-provider', () => ({
 }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
-  useNavigation: () => ({ getState: () => ({ routes: [] }), dispatch: jest.fn() }),
+  useNavigation: () => ({
+    getState: () => ({ routes: [] }),
+    dispatch: jest.fn(),
+    setOptions: jest.fn(),
+  }),
   useRouter: () => mockRouter,
 }));
 jest.mock('expo-router/react-navigation', () => ({
