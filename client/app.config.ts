@@ -52,6 +52,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     infoPlist: {
       // Plain HTTP to any host (LAN, Tailscale); NSAllowsLocalNetworking would make iOS ignore this key.
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
+      // The UIScene life cycle ignores the app-wide status bar API: each screen decides (react-native-screens).
+      UIViewControllerBasedStatusBarAppearance: true,
     },
   },
   android: {

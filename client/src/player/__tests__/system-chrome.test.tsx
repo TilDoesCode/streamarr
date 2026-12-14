@@ -11,6 +11,8 @@ jest.mock('expo-status-bar', () => ({
     return null;
   },
 }));
+const mockSetOptions = jest.fn();
+jest.mock('expo-router', () => ({ useNavigation: () => ({ setOptions: mockSetOptions }) }));
 jest.mock('expo-navigation-bar', () => ({
   NavigationBar: ({ hidden }: { hidden: boolean }) => {
     mockBars.navigation.push(hidden);
@@ -38,6 +40,7 @@ describe('ImmersiveSystemBars', () => {
   beforeEach(() => {
     mockBars.status = [];
     mockBars.navigation = [];
+    mockSetOptions.mockClear();
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, handler) => {
       listener = handler as (state: AppStateStatus) => void;
       return { remove: () => (listener = undefined) } as ReturnType<
@@ -47,25 +50,33 @@ describe('ImmersiveSystemBars', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('iOS: hides the status bar, shows it in the background and in PiP; no navigation bar', async () => {
+  it('iOS: the screen option hides the status bar; shown in the background, in PiP and after unmount', async () => {
+    const hidden = () => mockSetOptions.mock.calls.at(-1)?.[0].statusBarHidden;
     const screen = await render(<ImmersiveSystemBars />);
-    expect(mockBars.status.at(-1)).toBe(true);
+    expect(hidden()).toBe(true);
     await act(async () => listener?.('background'));
-    expect(mockBars.status.at(-1)).toBe(false);
+    expect(hidden()).toBe(false);
     await act(async () => listener?.('active'));
-    expect(mockBars.status.at(-1)).toBe(true);
+    expect(hidden()).toBe(true);
     await screen.rerender(<ImmersiveSystemBars pip />);
-    expect(mockBars.status.at(-1)).toBe(false);
-    expect(mockBars.navigation).toEqual([]);
+    expect(hidden()).toBe(false);
+    await screen.rerender(<ImmersiveSystemBars />);
+    expect(hidden()).toBe(true);
     await screen.unmount();
+    expect(hidden()).toBe(false);
     expect(listener).toBeUndefined();
+    expect(mockBars).toEqual({ status: [], navigation: [] });
   });
 
-  it('Android phone: the navigation bar follows the status bar', async () => {
+  it('Android phone: status and navigation bar hidden together, back in the background; no screen option', async () => {
     jest.replaceProperty(Platform, 'OS', 'android');
     await render(<ImmersiveSystemBars />);
     expect(mockBars.status.at(-1)).toBe(true);
     expect(mockBars.navigation.at(-1)).toBe(true);
+    await act(async () => listener?.('background'));
+    expect(mockBars.status.at(-1)).toBe(false);
+    expect(mockBars.navigation.at(-1)).toBe(false);
+    expect(mockSetOptions).not.toHaveBeenCalled();
   });
 
   it('TV renders nothing', async () => {
@@ -73,5 +84,6 @@ describe('ImmersiveSystemBars', () => {
     await render(<ImmersiveSystemBars />);
     expect(mockBars.status).toEqual([]);
     expect(mockBars.navigation).toEqual([]);
+    expect(mockSetOptions).not.toHaveBeenCalled();
   });
 });
