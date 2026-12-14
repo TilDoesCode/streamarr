@@ -11,6 +11,7 @@ import { Sheet, SheetItem } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
 import { colors, useDesign } from '@/theme';
 
+import { GalleryFailureCard } from './gallery-failure';
 import { GalleryRow, GallerySection } from './gallery-section';
 
 function StateFrame({ children }: { children: ReactNode }) {
@@ -123,6 +124,7 @@ export function GalleryOverlays({ onAction }: { onAction: (name: string) => void
           variant="secondary"
           onPress={() => setLongSheetOpen(true)}
         />
+        <GalleryFailureCard />
       </GalleryRow>
       {/* Own row: six buttons wrap on a German TV screen, and right at a wrapped line end jumps diagonally. */}
       <GalleryRow>

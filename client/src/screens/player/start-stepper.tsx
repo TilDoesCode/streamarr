@@ -138,12 +138,15 @@ export function PlayerCard({
   testID,
   width = 760,
   compact = false,
+  frame,
 }: {
   children: ReactNode;
   testID?: string;
   width?: number;
   /** A short window (a phone in landscape): tighter padding and gaps so the card fits (V2). */
   compact?: boolean;
+  /** A fixed width and a ceiling in dp: the card never outgrows the window and keeps its width between states. */
+  frame?: { width: number; maxHeight: number };
 }) {
   const design = useDesign();
   const { large, s } = useShell();
@@ -155,11 +158,12 @@ export function PlayerCard({
       radius={radius}
       style={{
         alignItems: 'center',
-        width: large ? s(width) : undefined,
+        width: frame?.width ?? (large ? s(width) : undefined),
         maxWidth: '100%',
-        paddingHorizontal: large ? s(64) : design.space.xl,
-        paddingVertical: large ? s(52) : compact ? design.space.md : design.space.xl,
-        gap: large ? s(28) : compact ? design.space.sm : design.space.lg,
+        maxHeight: frame?.maxHeight,
+        paddingHorizontal: large ? s(compact ? 48 : 64) : design.space.xl,
+        paddingVertical: large ? s(compact ? 32 : 52) : compact ? design.space.md : design.space.xl,
+        gap: large ? s(compact ? 16 : 28) : compact ? design.space.sm : design.space.lg,
       }}>
       <View
         pointerEvents="none"

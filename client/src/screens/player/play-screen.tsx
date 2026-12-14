@@ -5,7 +5,7 @@ import { usePreventRemove } from 'expo-router/react-navigation';
 import { Play, RotateCcw, X } from '@/components/icons';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Dimensions, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Dimensions, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useActiveAccount } from '@/accounts/accounts-provider';
@@ -20,7 +20,7 @@ import { invalidateWatchQueries } from '@/browse/queries';
 import { VersionPicker } from '@/browse/version-picker';
 import { CENTRED_ROW, FocusGuide } from '@/components/focus';
 import { Glass, GlassButton } from '@/components/glass';
-import { ErrorState, type ErrorAction } from '@/components/states/error-state';
+import type { ErrorAction } from '@/components/states/error-state';
 import { Text } from '@/components/ui/text';
 import { detailHref, isDetailOf, openerLeaf, playHref } from '@/navigation/routes';
 import { useScreenTitle } from '@/navigation/screen-title';
@@ -35,6 +35,7 @@ import { endOverlay } from '@/player/end-state';
 import { nativeCandidates, vlcAvailable } from '@/player/engines';
 import { streamyboxEnabled } from '@/player/streamybox';
 import { exitPlayerFullscreen } from '@/player/fullscreen';
+import { ImmersiveSystemBars } from '@/player/system-chrome';
 import { createPlayer } from '@/player/caps-fallback';
 import {
   clearPlaybackRunning,
@@ -69,14 +70,11 @@ import { StatsHud } from './stats-hud';
 import {
   cardButtons,
   failureReason,
-  outageButtons,
   outageExplains,
   vlcOffered,
-  withServerStatus,
   withStreamInstead,
 } from './card-actions';
-import { ServiceStatusLine, usePlaybackOutage } from '@/diagnostics/service-status-ui';
-import { PlayerStatusView, RecoveryLog } from './player-status';
+import { PlayerStatusView } from './player-status';
 import { PlayerCard, PlayerCardTitle, StartStepper } from './start-stepper';
 import { EndCard, UpNextCard, useNextEpisode } from './up-next';
 import {
@@ -86,6 +84,7 @@ import {
   useOfflineNextEpisode,
 } from './local-source';
 import { useCloseAfterFrame } from './closing';
+import { FailureCard } from './failure-card';
 import { PlayerOfferCard } from './player-offer';
 import { StatusAction } from './status-action';
 import { LoaderMotionContext } from '@/components/ui/loader-motion';
@@ -454,6 +453,7 @@ export function PlayScreen() {
       <View
         testID={`play-screen-${params.playbackId}`}
         style={{ flex: 1, backgroundColor: colors.video }}>
+        <ImmersiveSystemBars pip={pip} />
         {controller && playing ? (
           <PlayerOverlay
             controller={controller}
@@ -492,42 +492,20 @@ export function PlayScreen() {
           />
         ) : null}
         {failed ? (
-          <ScrollView
-            contentContainerStyle={[
-              styles.centre,
-              {
-                padding: short ? design.space.sm : design.layout.gutter,
-                gap: design.space.xl,
-              },
-            ]}>
-            <PlayerCard testID="play-error-card" width={900} compact={short}>
-              <View style={{ gap: design.space.xs, alignItems: 'center' }}>
-                <Text variant="overline" tone="muted">
-                  {pt('stepper.failed')}
-                </Text>
-                {title ? <PlayerCardTitle>{title}</PlayerCardTitle> : null}
-              </View>
-              {/* A short window keeps the cause and the actions: the start steps are in "What was tried". */}
-              {controller?.states.length && !short ? (
-                <StartStepper playback={controller.playback} states={controller.states} failed />
-              ) : null}
-              <FailureCause
-                code={code}
-                failure={failure}
-                actions={workId ? offered : null}
-                explainable={explainable}
-                local={!!controller?.isLocal}
-                dense={short}
-                autoFocus={!picker}
-                reason={reason}
-                hint={failure?.hint ? hintText(pt, failure.hint.key, failure.hint.params) : null}
-                onAction={onFailureAction}
-              />
-              {failure?.tried?.length ? (
-                <RecoveryLog tried={failure.tried} limit={short ? 2 : undefined} />
-              ) : null}
-            </PlayerCard>
-          </ScrollView>
+          <FailureCard
+            title={title}
+            code={code}
+            failure={failure}
+            actions={workId ? offered : null}
+            explainable={explainable}
+            local={!!controller?.isLocal}
+            autoFocus={!picker}
+            reason={reason}
+            hint={failure?.hint ? hintText(pt, failure.hint.key, failure.hint.params) : null}
+            playback={controller?.playback ?? null}
+            states={controller?.states ?? []}
+            onAction={onFailureAction}
+          />
         ) : phase === 'resume' && controller ? (
           <View testID="play-resume" style={[styles.fill, styles.centre, { gap: design.space.lg }]}>
             <PlayerCard compact={short}>
@@ -733,72 +711,3 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   centre: { flexGrow: 1, alignItems: 'center', justifyContent: 'center' },
 });
-
-/**
- * The failure card's cause and actions. A server outage that explains the failure leads (another version would fail
- * the same way); the status is only read while the card is shown.
- */
-function FailureCause({
-  code,
-  failure,
-  actions,
-  explainable,
-  local,
-  dense,
-  autoFocus,
-  reason,
-  hint,
-  onAction,
-}: {
-  code: string;
-  failure: PlaybackController['failure'] | undefined;
-  /** The card's own buttons; null = only Back (no title to retry). */
-  actions: ErrorAction[] | null;
-  explainable: boolean;
-  /** A download: the server's state plays no part. */
-  local: boolean;
-  dense: boolean;
-  autoFocus: boolean;
-  reason: string | null;
-  hint: string | null;
-  onAction: (action: ErrorAction) => void;
-}) {
-  const playbackOutage = usePlaybackOutage();
-  const outage = explainable && actions ? playbackOutage : null;
-  return (
-    <>
-      <ErrorState
-        testID="play-error"
-        compact
-        dense={dense}
-        code={code}
-        params={failure?.params}
-        status={failure?.status}
-        title={outage?.title}
-        message={outage?.message}
-        actions={
-          !actions
-            ? ['back']
-            : outage
-              ? outageButtons(actions)
-              : local
-                ? actions
-                : withServerStatus(actions)
-        }
-        autoFocus={autoFocus}
-        onAction={onAction}
-      />
-      {outage || local ? null : <ServiceStatusLine testID="play-error-service" />}
-      {reason && !outage ? (
-        <Text testID="play-error-reason" variant="callout" tone="muted">
-          {reason}
-        </Text>
-      ) : null}
-      {hint && !outage ? (
-        <Text testID="play-error-hint" variant="callout" style={{ textAlign: 'center' }}>
-          {hint}
-        </Text>
-      ) : null}
-    </>
-  );
-}

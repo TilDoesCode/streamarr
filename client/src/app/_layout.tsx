@@ -47,7 +47,8 @@ export default function RootLayout() {
             <AccountsProvider>
               <ConnectivityProvider>
                 <DownloadsProvider>
-                  <StatusBar style="light" />
+                  {/* iOS: per screen (UIViewControllerBasedStatusBarAppearance); dark-only, so light content. */}
+                  {Platform.OS === 'ios' ? null : <StatusBar style="light" />}
                   <MotionConfig />
                   <ProgressSync />
                   <Stack

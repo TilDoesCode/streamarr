@@ -45,6 +45,8 @@ export type FailedState = {
   tried?: Attempt[];
   /** A specific line under the card text, e.g. where the file ends. */
   hint?: StatusHint;
+  /** The engine's own words (native error, error log): only under the card's Details. */
+  detail?: string;
 };
 /** Connectivity source (NetInfo unless a test passes its own); `kind` (wifi, cellular …) reveals a handover. */
 export type NetworkSource = {

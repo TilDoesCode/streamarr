@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { describeError } from '@/api/error-text';
 import type { ErrorParams } from '@/api/errors';
 
-import { EmptyState } from '@/components/states/empty-state';
-import { Button } from '@/components/ui/button';
-import { colors } from '@/theme';
+import { ActionRow, EmptyState } from '@/components/states/empty-state';
+import { Button, type ButtonSize } from '@/components/ui/button';
+import { colors, useDesign } from '@/theme';
 
 export type ErrorAction =
   | 'retry'
@@ -76,18 +76,67 @@ export function ErrorState({
       message={message ?? text.message}
       detail={t('errors.codeLabel', { code })}
       actions={
-        onAction && actions.length
-          ? actions.map((action, index) => (
-              <Button
-                key={action}
-                label={t(`errors.actions.${action}`)}
-                variant={index === 0 ? 'primary' : 'secondary'}
-                hasTVPreferredFocus={autoFocus && index === 0}
-                onPress={() => onAction(action)}
-              />
-            ))
-          : undefined
+        onAction && actions.length ? (
+          <ErrorButtons actions={actions} onAction={onAction} autoFocus={autoFocus} />
+        ) : undefined
       }
     />
+  );
+}
+
+/** An error's actions as buttons: the first is primary and takes TV focus with `autoFocus`. */
+function ErrorButtons({
+  actions,
+  onAction,
+  autoFocus,
+  size,
+}: {
+  actions: readonly ErrorAction[];
+  onAction: (action: ErrorAction) => void;
+  autoFocus: boolean;
+  size?: ButtonSize;
+}) {
+  const { t } = useTranslation();
+  return actions.map((action, index) => (
+    <Button
+      key={action}
+      testID={`error-action-${action}`}
+      label={t(`errors.actions.${action}`)}
+      variant={index === 0 ? 'primary' : 'secondary'}
+      size={size}
+      hasTVPreferredFocus={autoFocus && index === 0}
+      onPress={() => onAction(action)}
+    />
+  ));
+}
+
+/** The actions of an ErrorState on their own row, e.g. pinned under a scrolling card. */
+export function ErrorActions({
+  actions,
+  onAction,
+  autoFocus = false,
+  size,
+  column = false,
+  testID,
+}: {
+  actions: readonly ErrorAction[];
+  onAction: (action: ErrorAction) => void;
+  autoFocus?: boolean;
+  size?: ButtonSize;
+  /** One button per line, as wide as the row (a side column next to a scrolling text). */
+  column?: boolean;
+  testID?: string;
+}) {
+  const design = useDesign();
+  return (
+    <ActionRow
+      testID={testID}
+      style={
+        column
+          ? { flexDirection: 'column', alignItems: 'stretch', gap: design.space.sm }
+          : undefined
+      }>
+      <ErrorButtons actions={actions} onAction={onAction} autoFocus={autoFocus} size={size} />
+    </ActionRow>
   );
 }

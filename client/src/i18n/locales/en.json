@@ -1706,6 +1706,7 @@
       "off": "Off",
       "track": "Subtitle track {number}"
     },
+    "failureCard": "Player failure card",
     "toast": {
       "info": "Show info toast",
       "success": "Show success toast",

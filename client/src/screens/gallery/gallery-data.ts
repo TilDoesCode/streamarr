@@ -365,3 +365,33 @@ export const AURORA_SAMPLES: Record<
   string,
   { tint: string | null; tint2: string | null; spec: CatalogSpec | null }
 > = auroraSamples;
+
+/** A failed start at its worst (PLAYERUX): AVPlayer's error with a long error log, eight recovery steps, every button. */
+export const FAILURE_SAMPLE = {
+  title: 'The Expanse – S03E07 “Delta-V” (Director’s Cut, 2160p Dolby Vision)',
+  code: 'engine_error',
+  states: ['queued', 'resolving', 'fallback', 'planning', 'starting'],
+  failure: {
+    code: 'engine_error',
+    category: 'T7',
+    actions: ['otherVersion', 'lowerQuality', 'useVlc', 'retry'],
+    params: {
+      reason:
+        'AVFoundationErrorDomain -11819 (NSOSStatusErrorDomain -12938) [application/vnd.apple.mpegurl] {' +
+        Array.from(
+          { length: 12 },
+          (_, index) =>
+            `2026-12-14 20:01:${10 + index} +0000 · https://streamarr.local/stream/7f3c1/seg-${40 + index}.ts · status 404 · CoreMediaErrorDomain -12938 “HTTP 404: File Not Found”`
+        ).join('\n') +
+        '}: Cannot Complete Action — the operation could not be completed because the media resource is unavailable',
+    },
+    tried: (['W', 'R', 'N', 'R', 'S', 'Q', 'V', 'G'] as const).map((step, index) => ({
+      step,
+      category: 'T6' as const,
+      code: index % 2 ? 'segment_unavailable' : 'server_error',
+      position: 754 + index * 3,
+      at: 0,
+      revision: index,
+    })),
+  },
+};

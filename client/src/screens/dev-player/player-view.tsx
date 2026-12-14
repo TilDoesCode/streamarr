@@ -1,6 +1,7 @@
 'use no memo';
 // The overlay reads a mutable PlayerSession; React Compiler memoisation would freeze it.
 
+import { ImmersiveSystemBars } from '@/player/system-chrome';
 import { Activity, AudioLines, Pause, Play, Rewind, FastForward, Square } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -205,6 +206,7 @@ export function PlayerView({ session, measuring, onMeasure, onExit }: PlayerView
   const gutter = design.layout.gutter;
   return (
     <View testID="dev-player-view" style={{ flex: 1, backgroundColor: colors.video }}>
+      <ImmersiveSystemBars />
       {Surface ? <Surface style={StyleSheet.absoluteFill} /> : null}
       {statsVisible ? (
         <View
