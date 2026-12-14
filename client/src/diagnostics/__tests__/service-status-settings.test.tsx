@@ -53,21 +53,27 @@ beforeEach(resetWorld);
 afterEach(clearWorld);
 
 describe('Settings and the diagnostics screen', () => {
-  it('Settings starts with the server status', async () => {
+  it('Settings shows the server status on the Playback row', async () => {
     serve(usenetDown(false));
     await open('/settings');
+    const summary = await screen.findByTestId('settings-category-playback-summary', {}, WAIT);
+    await waitFor(() => expect(summary).toHaveTextContent(/^Usenet provider outage/), WAIT);
+    expect(screen.getByTestId('settings-category-playback-dot')).toBeOnTheScreen();
+  });
+  it('Playback opens connection & diagnostics from one status entry', async () => {
+    serve(usenetDown(false));
+    await open('/settings/playback');
     const entry = await screen.findByTestId('settings-status', {}, WAIT);
     await waitFor(
       () =>
         expect(within(entry).getByTestId('settings-status-title')).toHaveTextContent(
-          'Usenet provider outage'
+          /^Usenet provider outage · Last checked /
         ),
       WAIT
     );
-    const sections = within(screen.getByTestId('settings-screen')).getAllByText(
-      /^(Server status|Account)$/
-    );
-    expect(sections.map((node) => node.props.children)).toEqual(['Server status', 'Account']);
+    expect(within(entry).getByTestId('settings-status-entry-dot')).toBeOnTheScreen();
+    // One entry to connection & diagnostics: the old separate Connection row is gone.
+    expect(screen.queryByTestId('settings-connection')).toBeNull();
   });
   it('outage: only the verdict offers "Check again"', async () => {
     serve(usenetDown(false));

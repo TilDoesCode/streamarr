@@ -117,7 +117,7 @@ function Providers({ children }: { children: ReactNode }) {
   );
 }
 
-async function openSettings() {
+async function openSettings(url = '/settings') {
   const anna = await store.addSignedIn(
     { url: 'http://dev.test', name: 'Dev World' },
     { id: 'v-anna', username: 'anna', displayName: 'Anna', mustChangePassword: false },
@@ -130,7 +130,7 @@ async function openSettings() {
     }
   );
   store.setActive(anna.id);
-  const router = renderRouter({ _layout: RootLayout, ...appRoutes }, { initialUrl: '/settings' });
+  const router = renderRouter({ _layout: RootLayout, ...appRoutes }, { initialUrl: url });
   await router;
 }
 
@@ -150,14 +150,39 @@ beforeEach(async () => {
 });
 
 describe('Settings account buttons (Q1-19)', () => {
-  it('gives Sign out the same filled style as Switch and Edit profile, also Cancel in the editor', async () => {
+  it('gives Switch and Sign out the same filled style, also Cancel in the profile editor', async () => {
     await openSettings();
-    await screen.findByTestId('settings-sign-out');
+    await screen.findByTestId('settings-switch-profile');
     expect(mockVariants.get('settings-switch-profile')).toBe('secondary');
-    expect(mockVariants.get('settings-edit-profile')).toBe('secondary');
+    const user = userEvent.setup();
+    await user.press(screen.getByTestId('settings-category-account'));
+    await screen.findByTestId('settings-sign-out');
     expect(mockVariants.get('settings-sign-out')).toBe('secondary');
-    await userEvent.setup().press(screen.getByTestId('settings-edit-profile'));
+    await user.press(screen.getByTestId('settings-edit-profile'));
+    await screen.findByTestId('settings-profile-cancel');
     expect(mockVariants.get('settings-profile-cancel')).toBe('secondary');
+  });
+});
+
+describe('Settings overview', () => {
+  it('summarises each category in one line and opens its page', async () => {
+    await openSettings();
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('settings-category-account-summary')).toHaveTextContent(
+          'Two-step verification off · 3 devices'
+        ),
+      WAIT
+    );
+    expect(screen.getByTestId('settings-category-app-summary')).toHaveTextContent(
+      'English · Performance: Automatic'
+    );
+    expect(screen.getByTestId('settings-category-playback-dot')).toBeOnTheScreen();
+    // Security forms live on their own pages, not inline.
+    expect(screen.queryByTestId('settings-password')).toBeNull();
+    await userEvent.setup().press(screen.getByTestId('settings-category-account'));
+    await userEvent.setup().press(await screen.findByTestId('settings-password'));
+    expect(await screen.findByTestId('settings-password-current')).toBeOnTheScreen();
   });
 });
 
@@ -179,8 +204,7 @@ describe('Profile editor display name', () => {
       return json(200, profile);
     };
     const user = userEvent.setup();
-    await openSettings();
-    await user.press(await screen.findByTestId('settings-edit-profile'));
+    await openSettings('/settings/profile');
     await user.clear(screen.getByTestId('settings-profile-name'));
     await user.type(screen.getByTestId('settings-profile-name'), '   ');
     expect(screen.getByText(/can’t be only spaces/)).toBeOnTheScreen();
@@ -198,7 +222,7 @@ describe('Profile editor display name', () => {
 
 describe('Settings devices (Q1-20, Q1-23)', () => {
   it('shows friendly and translated fallback device names', async () => {
-    await openSettings();
+    await openSettings('/settings/devices');
     expect(await screen.findByText('Emulator (Android TV)')).toBeOnTheScreen();
     expect(screen.getByText('Unknown device')).toBeOnTheScreen();
     await act(async () => {
@@ -214,7 +238,7 @@ describe('Settings devices (Q1-20, Q1-23)', () => {
       return json(200, { signedOut: 2 });
     };
     const user = userEvent.setup();
-    await openSettings();
+    await openSettings('/settings/devices');
     await user.press(await screen.findByTestId('settings-devices-sign-out-others'));
     expect(screen.getByTestId('sign-out-others-dialog')).toBeOnTheScreen();
     expect(screen.getByText('Sign out all 2 other devices?')).toBeOnTheScreen();

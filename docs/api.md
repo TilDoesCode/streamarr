@@ -1891,7 +1891,7 @@ its prediction (`predictedMethod`, engine) is what Play starts.
 viewer picked it for this playback (the player's engine menu, "Use VLC" after a failure): `vlc` plays VLC direct,
 else a transcode in the native engine, VLC transcode only without one; `native` never uses VLC. A switch without
 `preferences` keeps it; a new `engine` without `forceEngine` is a preference again. The app's stored preference
-(Settings → Device capabilities) is never forced.
+(Settings → Playback → Device capabilities) is never forced.
 `maxHeight`/`maxBitrateKbps` (and the device's bandwidth cap) below the source lead to a transcode.
 A full transcode keeps the source height up to the lowest of `preferences.maxHeight`, the device's decoder
 limit for the output codec and the server's *Max height* setting; when one of them scales it down the

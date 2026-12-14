@@ -6,7 +6,7 @@ import { renderWithProviders } from '@/../jest/render';
 import { SeasonChips } from '@/browse/season-chips';
 import { StageActionRow } from '@/screens/detail/stage-action-row';
 import { GenreRow } from '@/screens/library/genre-row';
-import { LanguageRow } from '@/screens/settings/settings-screen';
+import { LanguageRow } from '@/screens/settings/app-screen';
 import { createDesign } from '@/theme/design';
 
 // RN's Jest mock of the native View lacks Commands; TVFocusGuideView sends setDestinations on TV.

@@ -128,9 +128,9 @@ async function openConnection() {
     }
   );
   store.setActive(anna.id);
-  await renderRouter({ _layout: RootLayout, ...appRoutes }, { initialUrl: '/settings' });
+  await renderRouter({ _layout: RootLayout, ...appRoutes }, { initialUrl: '/settings/playback' });
   const user = userEvent.setup();
-  await user.press(await screen.findByTestId('settings-connection', {}, WAIT));
+  await user.press(await screen.findByTestId('settings-status', {}, WAIT));
   await screen.findByTestId('connection-screen', {}, WAIT);
   return user;
 }

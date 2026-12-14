@@ -16,7 +16,7 @@ import { useConnectivity } from '@/connectivity/provider';
 import { useScreenTitle } from '@/navigation/screen-title';
 import { pendingProgress } from '@/player/progress-queue';
 import { DownloadsSettingsSection } from '@/screens/settings/downloads-section';
-import { LanguageRow, PerformanceRow } from '@/screens/settings/settings-screen';
+import { LanguageRow, PerformanceRow } from '@/screens/settings/app-screen';
 import { colors, gutterPadding, useDesign } from '@/theme';
 import { StatusBarScrimLayer } from '@/shell/status-bar-scrim-layer';
 

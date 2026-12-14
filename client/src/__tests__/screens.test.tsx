@@ -1542,12 +1542,20 @@ describe('Settings account', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('shows loading states for devices and security', async () => {
+  it('shows loading states for security and the device count on the Account page', async () => {
     handlers['/api/v1/viewer/me/sessions'] = never;
     handlers['/api/v1/viewer/me'] = never;
-    await open('/settings');
+    await open('/settings/account');
+    expect(await screen.findByTestId('settings-security-loading')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings-devices-count')).toHaveTextContent(
+      'See where you are signed in'
+    );
+  });
+
+  it('shows the loading state of the device list', async () => {
+    handlers['/api/v1/viewer/me/sessions'] = never;
+    await open('/settings/devices');
     expect(await screen.findByTestId('settings-devices-loading')).toBeOnTheScreen();
-    expect(screen.getByTestId('settings-security-loading')).toBeOnTheScreen();
   });
 
   it('lists devices with this device marked and signs out another one', async () => {
@@ -1559,7 +1567,7 @@ describe('Settings account', () => {
       list = sessions.filter((s) => s.id !== 's2');
       return new Response(null, { status: 204 });
     };
-    await open('/settings');
+    await open('/settings/devices');
     expect(await screen.findByTestId('settings-device-current')).toBeOnTheScreen();
     expect(screen.getByText('Chrome (Web)')).toBeOnTheScreen();
     await userEvent.setup().press(screen.getByTestId('settings-device-sign-out-s2'));
@@ -1570,7 +1578,7 @@ describe('Settings account', () => {
   it('shows the device list error with retry', async () => {
     let fail = true;
     handlers['/api/v1/viewer/me/sessions'] = () => (fail ? failure() : json(200, sessions));
-    await open('/settings');
+    await open('/settings/devices');
     expect(await screen.findByTestId('settings-devices-error')).toBeOnTheScreen();
     fail = false;
     await userEvent
@@ -1592,9 +1600,8 @@ describe('Settings account', () => {
       options: { passwordLogin: true, passwordMinLength: 12 } as AuthOptions,
       insecure: false,
     });
-    await open('/settings');
+    const { router } = await open('/settings/password');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-password-toggle'));
     expect(
       await screen.findByText('At least 12 characters, not your username.', {}, WAIT)
     ).toBeOnTheScreen();
@@ -1608,6 +1615,8 @@ describe('Settings account', () => {
     wrong = false;
     await user.press(screen.getByTestId('settings-password-submit'));
     expect(await screen.findByText(/Password changed/, {}, WAIT)).toBeOnTheScreen();
+    // Done leaves the page (opened by URL, the overview sits below it).
+    await waitFor(() => expect(router.getPathname()).toBe('/settings'), WAIT);
   });
 
   it('requests an e-mail code and verifies it', async () => {
@@ -1621,10 +1630,9 @@ describe('Settings account', () => {
       verified = true;
       return json(200, { ...profile, email: 'new@example.test' });
     };
-    await open('/settings');
+    await open('/settings/email');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-email-toggle'));
-    await user.type(screen.getByTestId('settings-email-address'), 'new@example.test');
+    await user.type(await screen.findByTestId('settings-email-address'), 'new@example.test');
     await user.type(screen.getByTestId('settings-email-password'), 'streamarr');
     await user.press(screen.getByTestId('settings-email-submit'));
     expect(await screen.findByTestId('settings-email-sent', {}, WAIT)).toBeOnTheScreen();
@@ -1650,10 +1658,9 @@ describe('Settings account', () => {
       });
     handlers['/api/v1/viewer/me/two-factor/enable'] = () =>
       json(200, { recoveryCodes: ['aaaa-bbbb', 'cccc-dddd'] });
-    await open('/settings');
+    const { router } = await open('/settings/two-factor');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-two-factor-toggle'));
-    await user.type(screen.getByTestId('settings-two-factor-password'), 'streamarr');
+    await user.type(await screen.findByTestId('settings-two-factor-password'), 'streamarr');
     await user.press(screen.getByTestId('settings-two-factor-start'));
     expect(await screen.findByTestId('settings-two-factor-qr', {}, WAIT)).toBeOnTheScreen();
     expect(screen.getByTestId('settings-two-factor-secret')).toHaveTextContent(
@@ -1662,10 +1669,9 @@ describe('Settings account', () => {
     await user.type(screen.getByTestId('settings-two-factor-code'), '123456');
     await user.press(screen.getByTestId('settings-two-factor-enable'));
     expect(await screen.findByText('aaaa-bbbb', {}, WAIT)).toBeOnTheScreen();
-    expect(screen.getByTestId('settings-two-factor-toggle')).toHaveTextContent('Done');
     await user.press(screen.getByTestId('settings-recovery-done'));
-    // Saved: the panel closes instead of falling back to the password step.
-    expect(screen.getByTestId('settings-two-factor-toggle')).toHaveTextContent('Set up');
+    // Saved: the page closes instead of falling back to the password step.
+    await waitFor(() => expect(router.getPathname()).toBe('/settings'), WAIT);
     expect(screen.queryByText('aaaa-bbbb')).toBeNull();
     expect(screen.queryByTestId('settings-two-factor-password')).toBeNull();
   });
@@ -1678,11 +1684,11 @@ describe('Settings account', () => {
       wrong
         ? json(400, { error: { code: 'invalid_credentials', message: 'x' } })
         : new Response(null, { status: 204 });
-    await open('/settings');
+    await open('/settings/account');
     expect(await screen.findByText('On · 7 recovery codes left')).toBeOnTheScreen();
     const user = userEvent.setup();
-    await user.press(screen.getByTestId('settings-two-factor-toggle'));
-    expect(screen.getByTestId('settings-two-factor-regenerate')).toBeOnTheScreen();
+    await user.press(screen.getByTestId('settings-two-factor'));
+    expect(await screen.findByTestId('settings-two-factor-regenerate')).toBeOnTheScreen();
     await user.type(screen.getByTestId('settings-two-factor-password'), 'nope');
     await user.press(screen.getByTestId('settings-two-factor-disable'));
     expect(
@@ -1702,7 +1708,11 @@ describe('Settings account', () => {
     handlers['/api/v1/viewer/me/sessions'] = () => json(200, list);
     handlers['/api/v1/viewer/me'] = () => json(200, me);
     const { router } = await open('/settings');
-    expect(await screen.findByText('Chrome (Web)')).toBeOnTheScreen();
+    const summary = await screen.findByTestId('settings-category-account-summary');
+    await waitFor(
+      () => expect(summary).toHaveTextContent('Two-step verification off · 2 devices'),
+      WAIT
+    );
     const user = userEvent.setup();
     await user.press(screen.getByTestId('nav-movies'));
     await waitFor(() => expect(router.getPathname()).toBe('/movies'));
@@ -1710,8 +1720,13 @@ describe('Settings account', () => {
     me = { ...profile, twoFactorEnabled: true, recoveryCodesRemaining: 10 };
     await user.press(screen.getByTestId('nav-settings'));
     await waitFor(() => expect(router.getPathname()).toBe('/settings'));
-    expect(await screen.findByText('iPad', {}, WAIT)).toBeOnTheScreen();
-    expect(await screen.findByText(/10 recovery codes/, {}, WAIT)).toBeOnTheScreen();
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('settings-category-account-summary')).toHaveTextContent(
+          'Two-step verification on · 3 devices'
+        ),
+      WAIT
+    );
   });
 
   it('signs out every other device with one request and refreshes the list', async () => {
@@ -1726,7 +1741,7 @@ describe('Settings account', () => {
       list = list.filter((s) => s.current);
       return json(200, { signedOut: 2 });
     };
-    await open('/settings');
+    await open('/settings/devices');
     const button = await screen.findByTestId('settings-devices-sign-out-others');
     expect(screen.getByText(/E-mail code \+ two-step code/)).toBeOnTheScreen();
     const user = userEvent.setup();
@@ -1757,10 +1772,9 @@ describe('Settings account', () => {
       bodies.push(body);
       return json(200, { ...profile, displayName: body.displayName, avatarKey: body.avatarKey });
     };
-    await open('/settings');
+    const { router } = await open('/settings/profile');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-edit-profile'));
-    const name = screen.getByTestId('settings-profile-name');
+    const name = await screen.findByTestId('settings-profile-name');
     await user.clear(name);
     await user.type(name, 'Anna B.');
     await user.press(screen.getByTestId('settings-profile-avatar-coral'));
@@ -1768,6 +1782,7 @@ describe('Settings account', () => {
     await user.press(screen.getByTestId('settings-profile-save'));
     expect(await screen.findByText('Profile saved', {}, WAIT)).toBeOnTheScreen();
     expect(bodies).toEqual([{ displayName: 'Anna B.', avatarKey: 'coral' }]);
+    await waitFor(() => expect(router.getPathname()).toBe('/settings'), WAIT);
     expect(screen.queryByTestId('settings-profile-editor')).toBeNull();
     expect(screen.getByTestId('settings-account-name')).toHaveTextContent('Anna B.');
     expect(store.active()).toMatchObject({ displayName: 'Anna B.', avatarKey: 'coral', color: 5 });
@@ -1778,17 +1793,16 @@ describe('Settings account', () => {
       request.method === 'PATCH'
         ? json(400, { error: { code: 'invalid_display_name', message: 'x' } })
         : json(200, profile);
-    await open('/settings');
+    await open('/settings/profile');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-edit-profile'));
-    await user.press(screen.getByTestId('settings-profile-save'));
+    await user.press(await screen.findByTestId('settings-profile-save'));
     expect(
       await screen.findByText('Names can have up to 64 printable characters.', {}, WAIT)
     ).toBeOnTheScreen();
     expect(screen.getByTestId('settings-profile-editor')).toBeOnTheScreen();
     await user.press(screen.getByTestId('settings-profile-cancel'));
+    expect(await screen.findByTestId('settings-switch-profile')).toBeOnTheScreen();
     expect(screen.queryByTestId('settings-profile-editor')).toBeNull();
-    expect(screen.getByTestId('settings-sign-out')).toBeOnTheScreen();
   });
 
   it('counts down the e-mail code cooldown in Settings', async () => {
@@ -1799,10 +1813,9 @@ describe('Settings account', () => {
         }),
         { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '2' } }
       );
-    await open('/settings');
+    await open('/settings/email');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-email-toggle'));
-    await user.type(screen.getByTestId('settings-email-address'), 'new@example.test');
+    await user.type(await screen.findByTestId('settings-email-address'), 'new@example.test');
     await user.type(screen.getByTestId('settings-email-password'), 'streamarr');
     await user.press(screen.getByTestId('settings-email-submit'));
     expect(
