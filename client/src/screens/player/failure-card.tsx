@@ -76,9 +76,9 @@ export function FailureCard({
   const summary = reason && !outage ? technicalSummary(reason) : null;
   const tried = failure?.tried ?? [];
   const limit = tight ? 2 : 3;
-  const technical = [summary?.clipped ? reason : null, failure?.detail]
-    .filter((text): text is string => !!text)
-    .join('\n\n');
+  const full = summary?.clipped ? reason : null;
+  const engineText = failure?.detail && !full?.includes(failure.detail) ? failure.detail : null;
+  const technical = [full, engineText].filter((text): text is string => !!text).join('\n\n');
   const hasDetails = !!technical || states.length > 0 || tried.length > limit;
 
   return (

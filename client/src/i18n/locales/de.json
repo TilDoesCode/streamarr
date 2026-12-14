@@ -1693,6 +1693,7 @@
       "off": "Aus",
       "track": "Untertitelspur {number}"
     },
+    "failureCard": "Fehlerkarte des Players",
     "toast": {
       "info": "Info-Toast zeigen",
       "success": "Erfolgs-Toast zeigen",
