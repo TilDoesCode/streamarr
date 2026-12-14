@@ -100,7 +100,10 @@ TMDB (`null`, kept on purpose as a client edge case). Sherlock has both.
 fictional series with one long season of 26 episodes, one 480p H.264/AAC release each (variant `mp4-h264-aac-480p`,
 60 s clips), for long episode strips (TV second-position snap, scrolling). Its artwork is generated (a lighthouse at
 sea: poster with the English or German title, a backdrop, one still per episode in a changing mood); it is the last
-title of the `popular-series` row. Its tagline exists in English only, so German viewers get `tagline: null`. The harness raises
+title of the `popular-series` row. Its tagline exists in English only, so German viewers get `tagline: null`. Season 2
+(`s02e01` … `s02e06`) varies the episode data for the series stage's layout stability: a long two-line title with a long
+overview, a short title without overview, a short overview, an aired episode without releases ("no version"), a
+not-aired episode (air date 2027-09-06) and one without air date and overview. The harness raises
 `Streamarr:MaxSessions` to 256 so every release keeps a live stream session at once.
 
 `discover` lists the work ids of the viewer home rows (`GET /api/v1/viewer/catalog/discover`)

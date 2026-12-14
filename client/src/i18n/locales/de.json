@@ -1993,6 +1993,7 @@
       "inVersions": "in „Versionen“",
       "noneMovie": "Für diesen Film gibt es noch keine abspielbare Version.",
       "noneEpisode": "Für diese Folge gibt es noch keine abspielbare Version.",
+      "notAired": "Versionen erscheinen hier, sobald die Folge ausgestrahlt wurde.",
       "error": "Versionen nicht geladen · Abspielen startet die Empfehlung des Servers",
       "betterOnly": {
         "direct": "Beste Version {best}: hier direkt",

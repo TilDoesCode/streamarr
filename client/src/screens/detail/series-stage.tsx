@@ -33,7 +33,7 @@ import {
   usePlayTarget,
   usePlayWork,
 } from '@/browse/title-actions';
-import { VersionChips } from '@/browse/version-chips';
+import { ChipsNote, VersionChips } from '@/browse/version-chips';
 import { useVersionSheet } from '@/browse/version-sheet';
 import { useBackHandler } from '@/components/focus';
 import { GlassButton } from '@/components/glass';
@@ -270,16 +270,14 @@ export function SeriesStage() {
         overview={episode ? episode.overview : art?.overview}
         status={
           episode ? (
-            <>
-              <ResumeProgress
-                testID="series-progress"
-                watch={episode.watch}
-                barWidth={shell.s(200)}
-              />
-              <DownloadStatusCard workId={episode.workId} />
-            </>
+            <ResumeProgress
+              testID="series-progress"
+              watch={episode.watch}
+              barWidth={shell.s(200)}
+            />
           ) : null
         }
+        card={episode ? <DownloadStatusCard workId={episode.workId} /> : null}
         loading={!data || (!shown && !empty)}
         info={data ? <SeriesInfo series={data} onPress={about.open} /> : null}
         copyKey={shown ? `${shown.season}-${shown.episode}` : undefined}
@@ -334,7 +332,9 @@ export function SeriesStage() {
           ) : null
         }
         chips={
-          episode && !notAired ? (
+          episode && notAired ? (
+            <ChipsNote testID="series-not-aired-note" text={t('versions.chips.notAired')} />
+          ) : episode ? (
             <VersionChips
               target={target.target}
               versions={target.versions}

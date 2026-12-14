@@ -20,10 +20,11 @@ import { methodTone, SPEC_TONES } from '@/components/spec';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/form-message';
-import { Skeleton, SkeletonText } from '@/components/ui/skeleton';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { describeError } from '@/api/error-text';
 import type { LocalPlayTarget } from '@/downloads';
+import { phoneVersionCardHeight, phoneVersionRows } from '@/screens/detail/stage-slots';
 import { colors, fonts, useDesign } from '@/theme';
 
 /** Phone: the glass "Version" card (the version that would play, its method, the count); opens the sheet. */
@@ -52,6 +53,8 @@ export function VersionSummary({
   const target = playTarget(list, watch, resumeSeconds(watch) ? 'resume' : 'play');
   const onDevice = local?.download.version ?? null;
   const version = onDevice ?? (target.state === 'ready' ? target.version : undefined);
+  const rows = phoneVersionRows(design.type, design.px);
+  const cardHeight = phoneVersionCardHeight(rows, design.space.xs, design.space.md);
   const currentReleaseId = watch?.lastReleaseId;
   const lastPlayed = currentReleaseId
     ? list.find((item) => item.releaseId === currentReleaseId)
@@ -76,22 +79,33 @@ export function VersionSummary({
       />
     );
   } else if (!unavailable && versions.data === undefined && !onDevice) {
+    // Same surface and rows as the card: the slot keeps its height when the versions arrive.
     body = (
-      <View
-        testID="versions-summary-loading"
-        style={{ gap: design.space.sm, paddingVertical: design.space.sm }}>
-        <SkeletonText width="40%" variant="heading" />
-        <SkeletonText width="60%" />
-        <Skeleton width={design.px(120)} height={design.px(20)} radius={design.radius.sm} />
+      <View testID="versions-summary-loading" aria-busy>
+        <StillSurface>
+          <View style={{ flex: 1, gap: design.space.xs }}>
+            <View style={{ height: rows.badge, justifyContent: 'center' }}>
+              <Skeleton width={design.px(64)} height={design.type.overline.fontSize} />
+            </View>
+            <View style={{ height: rows.headline, justifyContent: 'center' }}>
+              <Skeleton width="55%" height={19} radius={design.radius.sm} />
+            </View>
+            <View style={{ height: rows.chips, justifyContent: 'center' }}>
+              <Skeleton width={design.px(160)} height={rows.chips} radius={8} />
+            </View>
+          </View>
+        </StillSurface>
       </View>
     );
   } else if (!version) {
     body = (
-      <Text testID="versions-summary-empty" variant="body" tone="muted">
-        {kind
-          ? t(kind === 'episode' ? 'versions.chips.noneEpisode' : 'versions.chips.noneMovie')
-          : t('versions.emptyMessage')}
-      </Text>
+      <View style={{ minHeight: cardHeight, justifyContent: 'center' }}>
+        <Text testID="versions-summary-empty" variant="body" tone="muted">
+          {kind
+            ? t(kind === 'episode' ? 'versions.chips.noneEpisode' : 'versions.chips.noneMovie')
+            : t('versions.emptyMessage')}
+        </Text>
+      </View>
     );
   } else {
     const method = onDevice ? undefined : predictedMethod(version);
@@ -110,7 +124,13 @@ export function VersionSummary({
         <FocusLift kind="none" radius={RADIUS}>
           <SummarySurface>
             <View style={{ flex: 1, gap: design.space.xs }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: design.space.sm }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: design.space.sm,
+                  height: rows.badge,
+                }}>
                 <Text variant="overline" tone="muted">
                   {t('versions.card')}
                 </Text>
@@ -129,15 +149,32 @@ export function VersionSummary({
                   />
                 ) : null}
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: design.space.sm }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: design.space.sm,
+                  height: rows.headline,
+                }}>
                 <Text
                   numberOfLines={1}
-                  style={{ flex: 1, fontFamily: fonts.displayBold, fontSize: 19, lineHeight: 24 }}>
+                  style={{
+                    flex: 1,
+                    fontFamily: fonts.displayBold,
+                    fontSize: 19,
+                    lineHeight: rows.headline,
+                  }}>
                   {versionHeadline(version) || version.name}
                 </Text>
                 <VersionRetentionPill version={version} />
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: design.space.sm }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: design.space.sm,
+                  height: rows.chips,
+                }}>
                 {onDevice ? (
                   <View
                     testID="versions-summary-on-device"
@@ -198,7 +235,7 @@ export function VersionSummary({
   }
 
   return (
-    <View testID="versions-section" style={{ minHeight: design.px(104) }}>
+    <View testID="versions-section" style={{ minHeight: cardHeight }}>
       {body}
     </View>
   );
@@ -206,9 +243,22 @@ export function VersionSummary({
 
 const RADIUS = 20;
 
+function useSurfaceStyle() {
+  const design = useDesign();
+  return {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: design.space.md,
+    paddingVertical: design.space.md,
+    paddingHorizontal: design.space.lg,
+    borderRadius: RADIUS,
+    borderCurve: 'continuous',
+  } as const;
+}
+
 /** Glass card (Aurora C-phone); lighter while pressed or focused. */
 function SummarySurface({ children }: { children: React.ReactNode }) {
-  const design = useDesign();
+  const surface = useSurfaceStyle();
   const { focus, hover, pressed } = useFocusState();
   const style = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(
@@ -219,21 +269,17 @@ function SummarySurface({ children }: { children: React.ReactNode }) {
   }));
   return (
     <Glass radius={RADIUS} intensity="regular">
-      <Animated.View
-        style={[
-          {
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: design.space.md,
-            paddingVertical: design.space.md,
-            paddingHorizontal: design.space.lg,
-            borderRadius: RADIUS,
-            borderCurve: 'continuous',
-          },
-          style,
-        ]}>
-        {children}
-      </Animated.View>
+      <Animated.View style={[surface, style]}>{children}</Animated.View>
+    </Glass>
+  );
+}
+
+/** The card's surface without focus states (loading skeleton). */
+function StillSurface({ children }: { children: React.ReactNode }) {
+  const surface = useSurfaceStyle();
+  return (
+    <Glass radius={RADIUS} intensity="regular">
+      <View style={surface}>{children}</View>
     </Glass>
   );
 }

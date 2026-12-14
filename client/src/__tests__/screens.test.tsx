@@ -1071,10 +1071,13 @@ describe('Series Bühne', () => {
     await user.press(screen.getByTestId('episode-card-4'));
     await waitFor(() => expect(heading()).toHaveTextContent('S1 Episode 4'), WAIT);
     expect(await screen.findByTestId('series-no-versions', {}, WAIT)).toBeOnTheScreen();
-    // Not aired: a note instead of Play and no chip row.
+    // Not aired: a note instead of Play, and a note in the chip block's place (the block keeps its height).
     await user.press(screen.getByTestId('episode-card-5'));
     await waitFor(() => expect(screen.getByTestId('series-not-aired')).toBeOnTheScreen(), WAIT);
     expect(screen.queryByTestId('play-chips')).toBeNull();
+    expect(screen.getByTestId('series-not-aired-note')).toHaveTextContent(
+      'Versions appear here once the episode has aired.'
+    );
   });
 
   it('resets the selection to the first unwatched episode when the season changes', async () => {
@@ -1172,12 +1175,27 @@ describe('Series Bühne', () => {
     await waitFor(() => expect(heading()).toHaveTextContent('S2 Episode 2'), WAIT);
   });
 
-  it('shortens the overview to two lines under a two-line episode title', async () => {
+  it('keeps every copy slot the same size when the episode changes (no text-layout feedback)', async () => {
+    const user = userEvent.setup();
     await open('/series/7');
     await waitFor(() => expect(heading()).toHaveTextContent('S1 Episode 2'), WAIT);
+    const sizes = () =>
+      ['stage-heading-slot', 'stage-facts', 'stage-overview-slot'].map((id) => {
+        const style = StyleSheet.flatten(screen.getByTestId(id).props.style);
+        return [style.height, style.minHeight];
+      });
+    const first = sizes();
     expect(screen.getByTestId('stage-overview')).toHaveProp('numberOfLines', 3);
     await act(async () => fireEvent(heading(), 'textLayout', { nativeEvent: { lines: [{}, {}] } }));
-    expect(screen.getByTestId('stage-overview')).toHaveProp('numberOfLines', 2);
+    expect(screen.getByTestId('stage-overview')).toHaveProp('numberOfLines', 3);
+    for (const card of ['episode-card-4', 'episode-card-5', 'episode-card-1']) {
+      await user.press(screen.getByTestId(card));
+      await waitFor(
+        () => expect(heading()).toHaveTextContent(`S1 Episode ${card.slice(-1)}`),
+        WAIT
+      );
+      expect(sizes()).toEqual(first);
+    }
   });
 
   it('opens the season route as the Bühne with that season preselected', async () => {

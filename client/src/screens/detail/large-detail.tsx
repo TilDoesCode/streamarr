@@ -2,7 +2,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { ChevronRight, Info } from '@/components/icons';
 import { useFocusEffect } from 'expo-router';
 import type { TFunction } from 'i18next';
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, {
@@ -37,6 +45,7 @@ import { useShell } from '@/shell/use-shell';
 
 import { StageActionRow } from './stage-action-row';
 import { liftedTop, MOVIE_INFO_MAX_CUT, movieInfoPlan, nextInfoCut } from './stage-info-fit';
+import { overviewLinesBeside, STAGE_SLOTS, stageSlotHeights } from './stage-slots';
 import { colors, fonts, theme, useDesign } from '@/theme';
 import { META_SEPARATOR } from '@/lib/media-labels';
 
@@ -102,6 +111,8 @@ export type LargeDetailProps = {
   info?: ReactNode;
   /** Resume bar or the next-episode line. */
   status?: ReactNode;
+  /** Series: a status card (download) at the top of the overview slot; the overview keeps the lines left. */
+  card?: ReactNode;
   actions: ReactNode;
   credits?: Credit[];
   /** Series: season chips and the episode strip under the copy, edge to edge (see stageGutters). */
@@ -150,6 +161,7 @@ function StageLayout({
   certification,
   overview,
   status,
+  card,
   actions,
   credits,
   chips,
@@ -175,8 +187,10 @@ function StageLayout({
   const copyStyle = useCopyFade(copyKey);
   // First frame: copy and buttons; the info column follows once that frame is painted.
   const settled = useMountStage(1) >= 1;
-  // Concept "long titles": a two-line episode title shortens the overview to two lines (the stage height is fixed).
-  const [headingLines, setHeadingLines] = useState(1);
+  // Series: fixed slots, so switching episodes only changes what is inside them.
+  const slots = heading ? stageSlotHeights(s) : null;
+  const [cardHeight, setCardHeight] = useState(0);
+  const chipBlock = s(CHIPS.top + CHIPS.row + CHIPS.gap + CHIPS.reason);
   useFocusEffect(
     useCallback(() => {
       const art = backdropUrl ? { image: backdropUrl, tint, tint2, highlight } : null;
@@ -345,22 +359,23 @@ function StageLayout({
                 </Text>
               </View>
               <Animated.View testID="stage-copy" style={[{ gap: s(18) }, copyStyle]}>
-                {heading ? (
-                  <Text
-                    testID="stage-heading"
-                    numberOfLines={2}
-                    onTextLayout={(event) =>
-                      setHeadingLines(Math.min(2, event.nativeEvent.lines.length || 1))
-                    }
-                    style={{
-                      fontFamily: fonts.displayBold,
-                      fontSize: s(56),
-                      lineHeight: s(64),
-                      letterSpacing: -s(1),
-                      color: colors.foreground.DEFAULT,
-                    }}>
-                    {heading}
-                  </Text>
+                {heading && slots ? (
+                  <View
+                    testID="stage-heading-slot"
+                    style={{ height: slots.heading, justifyContent: 'flex-end' }}>
+                    <Text
+                      testID="stage-heading"
+                      numberOfLines={STAGE_SLOTS.headingLines}
+                      style={{
+                        fontFamily: fonts.displayBold,
+                        fontSize: s(56),
+                        lineHeight: s(STAGE_SLOTS.headingLine),
+                        letterSpacing: -s(1),
+                        color: colors.foreground.DEFAULT,
+                      }}>
+                      {heading}
+                    </Text>
+                  </View>
                 ) : (
                   <HeroTitle
                     title={title}
@@ -377,14 +392,19 @@ function StageLayout({
                   />
                 )}
                 <View
+                  testID="stage-facts"
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: s(14),
-                    flexWrap: 'wrap',
+                    ...(slots
+                      ? { height: slots.facts, flexWrap: 'nowrap', overflow: 'hidden' }
+                      : { flexWrap: 'wrap' }),
                   }}>
                   {facts.length ? (
-                    <Text numberOfLines={1} style={[text(24), { color: colors.foreground.muted }]}>
+                    <Text
+                      numberOfLines={1}
+                      style={[text(24), { color: colors.foreground.muted, flexShrink: 1 }]}>
                       {facts.join(META_SEPARATOR)}
                     </Text>
                   ) : null}
@@ -405,14 +425,32 @@ function StageLayout({
                   ) : null}
                   {status}
                 </View>
-                {overview ? (
-                  <Text
-                    testID="stage-overview"
-                    numberOfLines={heading && headingLines > 1 ? 2 : 3}
-                    style={[text(24), { color: colors.foreground.DEFAULT }]}>
-                    {overview}
-                  </Text>
-                ) : null}
+                {slots ? (
+                  <View testID="stage-overview-slot" style={{ minHeight: slots.overview }}>
+                    <View onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}>
+                      {card}
+                    </View>
+                    <StageOverview
+                      text={overview}
+                      lines={overviewLinesBeside(
+                        cardHeight,
+                        slots.overview,
+                        s(STAGE_SLOTS.overviewLine),
+                        s(STAGE_SLOTS.gap)
+                      )}
+                      style={[
+                        text(24),
+                        { color: colors.foreground.DEFAULT, marginTop: cardHeight ? s(18) : 0 },
+                      ]}
+                    />
+                  </View>
+                ) : (
+                  <StageOverview
+                    text={overview}
+                    lines={3}
+                    style={[text(24), { color: colors.foreground.DEFAULT }]}
+                  />
+                )}
               </Animated.View>
               <View>
                 <FocusGuide remember>
@@ -430,19 +468,15 @@ function StageLayout({
                     ) : null}
                   </StageActionRow>
                 </FocusGuide>
-                {/* The chip block's height is kept while loading: the buttons must not move when it fills. */}
-                {loading ? (
-                  <View style={{ height: s(CHIPS.top + CHIPS.row + CHIPS.gap + CHIPS.reason) }} />
-                ) : (
-                  chips
-                )}
+                {/* The chip block's height is kept while loading (series: always): the buttons must not move. */}
+                {loading || (slots && !chips) ? <View style={{ height: chipBlock }} /> : chips}
               </View>
             </View>
           )}
           {narrow && (!side || infoButton) ? null : (
             <View
               style={{
-                marginBottom: narrow ? 0 : s(CHIPS.top + CHIPS.row + CHIPS.gap + CHIPS.reason),
+                marginBottom: narrow ? 0 : chipBlock,
               }}>
               {settled ? side : null}
             </View>
@@ -461,6 +495,23 @@ function StageLayout({
         ) : null}
       </ScrollView>
     </View>
+  );
+}
+
+function StageOverview({
+  text,
+  lines,
+  style,
+}: {
+  text?: string | null;
+  lines: number;
+  style: ComponentProps<typeof Text>['style'];
+}) {
+  if (!text || lines < 1) return null;
+  return (
+    <Text testID="stage-overview" numberOfLines={lines} style={style}>
+      {text}
+    </Text>
   );
 }
 

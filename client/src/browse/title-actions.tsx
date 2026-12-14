@@ -237,6 +237,7 @@ export function TitleActions({
   mainRef,
 }: TitleActionsProps) {
   const { t } = useTranslation();
+  const design = useDesign();
   const play = usePlay();
   const { target, versions: list } = usePlayTarget(workId, watch, unavailable);
   // A finished download plays without the server's versions (also when it lists none any more).
@@ -268,28 +269,37 @@ export function TitleActions({
           style={{ alignSelf: 'stretch' }}
         />
       );
+    // One row (Start over as a round button beside Play): resuming or not never changes the hero's height.
     return (
-      <>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          alignSelf: 'stretch',
+          gap: design.space.sm,
+          // A glass button's hairline makes it 2 px taller than the solid Play.
+          minHeight: design.layout.controlHeight.lg + 2,
+        }}>
         <GlassButton
           testID={`${testIDPrefix}-play`}
           tone="solid"
           icon={played && !resume ? RotateCcw : Play}
           label={playLabel ?? t(playLabelKey)}
           tint={tint}
-          style={{ alignSelf: 'stretch' }}
+          style={{ flex: 1 }}
           onPress={() => play({ workId, title, releaseId, startSeconds: resume })}
         />
         {resume ? (
           <GlassButton
             testID={`${testIDPrefix}-start-over`}
+            iconOnly
             icon={RotateCcw}
             label={t('common.startOver')}
             tint={tint}
-            style={{ alignSelf: 'stretch' }}
             onPress={() => play({ workId, title, releaseId, startSeconds: 0 })}
           />
         ) : null}
-      </>
+      </View>
     );
   }
 

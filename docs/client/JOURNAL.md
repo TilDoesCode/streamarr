@@ -223,3 +223,4 @@ Append-only. One line per task outcome; details in `journal/<TASK-ID>.md`.
 - RETENTION · partial · Provider retention and red release chip implemented, full suites report failures → journal/RETENTION.md
 - SETTINGS · done · settings IA: overview (profile card + Account/Playback/Downloads/App/About rows with one-line summaries and status dot) and stack pages under (settings)/settings/; password/e-mail/2FA/profile/devices on own pages; server status merged into Connection under Playback; versions merged on About; TV D-pad verified (initial focus, Back to row); web phone/desktop de/en screenshots → journal/SETTINGS.md
 - VSPEED · partial · Faster version lists implemented and measured, full-suite failures recorded → journal/VSPEED.md
+- EPSTABLE · done · Series stage/phone hero keep fixed slots when switching episodes (no layout jumps), Dev World Lighthouse S2 fixtures → journal/EPSTABLE.md
