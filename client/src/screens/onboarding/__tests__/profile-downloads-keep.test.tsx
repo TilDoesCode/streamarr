@@ -26,7 +26,7 @@ afterEach(clearWorld);
 it('C1-23: "Keep downloads" on sign-out keeps them for the same profile when it signs in again', async () => {
   const user = userEvent.setup();
   const test = installOfflineLibrary();
-  const { router } = await open('/settings');
+  const { router } = await open('/settings/account');
   await user.press(await screen.findByTestId('settings-sign-out', {}, WAIT));
   await user.press(screen.getAllByRole('button', { name: /sign out/i }).at(-1)!);
   await user.press(await screen.findByTestId('account-downloads-keep', {}, WAIT));

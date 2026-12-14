@@ -11,12 +11,7 @@ import {
   type LucideIcon,
 } from '@/components/icons';
 import { Focusable, FocusLift } from '@/components/focus';
-import {
-  SettingsBlock,
-  SettingsInfoRow,
-  SettingsRow,
-  SettingsSection,
-} from '@/components/settings';
+import { SettingsInfoRow, SettingsRow, SettingsSection } from '@/components/settings';
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/form-message';
 import { Text } from '@/components/ui/text';
@@ -78,17 +73,13 @@ function useStatusText(status: OtaStatus): string {
   }
 }
 
-/** Settings: OTA status with a manual check, a required reinstall, and what is installed. Hidden on web. */
+/** Settings → App: OTA status with a manual check and a required reinstall. Hidden on web. */
 export function AppUpdateSection() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const ota = useOtaUpdate();
   const native = useRequiredNativeUpdate();
   const statusText = useStatusText(ota.status);
   if (Platform.OS === 'web') return null;
-  const { build, runtimeVersion } = installedApp();
-  const running = ota.running;
-  const createdAt =
-    running.createdAt && !Number.isNaN(running.createdAt.getTime()) ? running.createdAt : null;
   const busy = ota.status.kind === 'checking' || ota.status.kind === 'downloading';
   return (
     <SettingsSection title={t('appUpdate.sectionTitle')} testID="settings-app-update">
@@ -119,34 +110,52 @@ export function AppUpdateSection() {
           )
         }
       />
-      <SettingsBlock>
-        <SettingsInfoRow
-          valueTestID="settings-app-update-version"
-          label={t('appUpdate.version')}
-          value={t('appUpdate.versionValue', {
-            version: Constants.expoConfig?.version ?? '–',
-            build: build ?? '–',
-          })}
-        />
-        <SettingsInfoRow
-          valueTestID="settings-app-update-installed"
-          label={t('appUpdate.installedUpdate')}
-          value={
-            running.isEmbeddedLaunch || !createdAt
-              ? t('appUpdate.embedded')
-              : t('appUpdate.updateValue', {
-                  date: formatClock(createdAt.toISOString(), i18n.language),
-                  id: running.updateId?.slice(0, 8) ?? '–',
-                })
-          }
-        />
-        <SettingsInfoRow
-          valueTestID="settings-app-update-runtime"
-          label={t('appUpdate.runtime')}
-          value={runtimeVersion ? runtimeVersion.slice(0, 8) : '–'}
-        />
-      </SettingsBlock>
     </SettingsSection>
+  );
+}
+
+/** Settings → About: app version with build, the running update and the native runtime (the web shows the version only). */
+export function AppVersionRows() {
+  const { t, i18n } = useTranslation();
+  const ota = useOtaUpdate();
+  const version = Constants.expoConfig?.version;
+  if (Platform.OS === 'web')
+    return (
+      <SettingsInfoRow
+        valueTestID="settings-app-update-version"
+        label={t('appUpdate.version')}
+        value={version ?? t('settings.about.unavailable')}
+      />
+    );
+  const { build, runtimeVersion } = installedApp();
+  const running = ota.running;
+  const createdAt =
+    running.createdAt && !Number.isNaN(running.createdAt.getTime()) ? running.createdAt : null;
+  return (
+    <>
+      <SettingsInfoRow
+        valueTestID="settings-app-update-version"
+        label={t('appUpdate.version')}
+        value={t('appUpdate.versionValue', { version: version ?? '–', build: build ?? '–' })}
+      />
+      <SettingsInfoRow
+        valueTestID="settings-app-update-installed"
+        label={t('appUpdate.installedUpdate')}
+        value={
+          running.isEmbeddedLaunch || !createdAt
+            ? t('appUpdate.embedded')
+            : t('appUpdate.updateValue', {
+                date: formatClock(createdAt.toISOString(), i18n.language),
+                id: running.updateId?.slice(0, 8) ?? '–',
+              })
+        }
+      />
+      <SettingsInfoRow
+        valueTestID="settings-app-update-runtime"
+        label={t('appUpdate.runtime')}
+        value={runtimeVersion ? runtimeVersion.slice(0, 8) : '–'}
+      />
+    </>
   );
 }
 

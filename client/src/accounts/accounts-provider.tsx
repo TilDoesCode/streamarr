@@ -15,6 +15,7 @@ import type { ApiClient } from '@/api/client';
 import { describeError } from '@/api/error-text';
 import { createTimeoutFetch, type FetchLike } from '@/api/http';
 import { useToast } from '@/components/ui/toast';
+import { scopedStorageId } from '@/lib/storage';
 import { createQueryClient, setupQueryManagers } from '@/query/query-client';
 
 import { createAccountsApi, type AccountsActions } from './accounts-api';
@@ -50,7 +51,7 @@ function getDefaultAccountStore(): AccountStore {
   if (defaultStore) return defaultStore;
   const web = Platform.OS === 'web' && typeof window !== 'undefined';
   defaultStore = new AccountStore({
-    storage: createMMKV({ id: ACCOUNTS_STORAGE_ID }),
+    storage: createMMKV({ id: scopedStorageId(ACCOUNTS_STORAGE_ID) }),
     vault: tokenVault,
     tabStorage: web ? tabSessionStorage(sessionStorage) : undefined,
   });

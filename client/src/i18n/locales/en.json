@@ -137,16 +137,19 @@
         "rose": "Rose",
         "slate": "Slate"
       },
-      "nameBlank": "A name can’t be only spaces. Leave the field empty to use {username}."
+      "nameBlank": "A name can’t be only spaces. Leave the field empty to use {username}.",
+      "title": "Profile",
+      "summary": "Shown as {name}"
     },
     "about": {
       "title": "About",
-      "appVersion": "App version",
       "device": "Device",
       "server": "Server",
       "address": "Address",
       "serverVersion": "Server version",
-      "unavailable": "Unavailable"
+      "unavailable": "Unavailable",
+      "app": "App and device",
+      "name": "Name"
     },
     "developer": {
       "title": "Developer",
@@ -175,7 +178,10 @@
       "signedOutOthers": "{count, plural, =0 {No other devices were signed in} one {One device signed out} other {# devices signed out}}",
       "signOutOthersTitle": "{count, plural, one {Sign out the other device?} other {Sign out all # other devices?}}",
       "signOutOthersMessage": "They need to sign in again to keep watching. This device stays signed in.",
-      "signOutOthersConfirm": "Sign out"
+      "signOutOthersConfirm": "Sign out",
+      "manage": "Signed-in devices",
+      "count": "{count, plural, one {# device} other {# devices}}",
+      "hint": "See where you are signed in"
     },
     "security": {
       "title": "Sign-in and security",
@@ -193,8 +199,6 @@
       "emailNone": "No address yet",
       "emailPending": "{email} waiting for the code",
       "emailUnverified": "{email} · not verified",
-      "changeEmail": "Change",
-      "addEmail": "Add",
       "newEmail": "New e-mail address",
       "emailRemoveHint": "Leave empty to remove the address.",
       "sendCode": "Send code",
@@ -209,8 +213,6 @@
       "twoFactor": "Two-step verification",
       "twoFactorOn": "{count, plural, one {On · # recovery code left} other {On · # recovery codes left}}",
       "twoFactorOff": "Off",
-      "setUp": "Set up",
-      "manage": "Manage",
       "continue": "Continue",
       "scan": "Scan this QR code with your authenticator app, or type the key into it. Then enter the 6-digit code it shows.",
       "qrLabel": "QR code for your authenticator app",
@@ -222,10 +224,14 @@
       "newRecoveryCodes": "New recovery codes",
       "recoveryTitle": "Save your recovery codes",
       "recoveryMessage": "Each code signs you in once if you lose your phone. They are shown only now.",
-      "recoverySaved": "I saved them"
+      "recoverySaved": "I saved them",
+      "twoFactorIntro": "Signing in also asks for a code from your authenticator app. Currently: {state}",
+      "emailIntro": "Used for sign-in codes and password resets. Currently: {state}"
     },
     "playback": {
-      "title": "Playback"
+      "title": "Playback",
+      "quality": "Version choice",
+      "deviceAndServer": "Device and server"
     },
     "rankingProfile": {
       "title": "Ranking profile",
@@ -544,11 +550,20 @@
           "hd": "1080p and 4K will buffer; 720p plays.",
           "tooSlow": "Even 720p may buffer."
         }
-      },
-      "summary": "Server status, speed test and diagnostics"
+      }
     },
     "app": {
-      "title": "App"
+      "title": "App",
+      "preferences": "On this device"
+    },
+    "overview": {
+      "accountHint": "Profile, sign-in and devices",
+      "twoFactorOn": "Two-step verification on",
+      "twoFactorOff": "Two-step verification off",
+      "appSummary": "{language} · Performance: {performance}",
+      "updateReady": "Update ready",
+      "aboutSummary": "App {app} · Server {server}",
+      "loading": "…"
     }
   },
   "onboarding": {
@@ -1520,7 +1535,6 @@
     "reasonLabel": "Reason: {reason}"
   },
   "serviceStatus": {
-    "sectionTitle": "Server status",
     "category": {
       "usenet": {
         "down": "Usenet provider outage",
@@ -1580,7 +1594,6 @@
     },
     "checkedAt": "Last checked {time}",
     "checkAgain": "Check again",
-    "openDiagnostics": "Connection & diagnostics",
     "tabDot": "Server problem"
   },
   "appUpdate": {
@@ -1828,7 +1841,8 @@
   "versions": {
     "title": "Versions",
     "subtitle": "{title} · {count, plural, one {# version} other {# versions}}",
-    "incomplete": "{title} · some sources didn’t answer, the list may be incomplete",
+    "incomplete": "{title} · partial results",
+    "stale": "{title} · updating versions",
     "emptyTitle": "No versions yet",
     "emptyMessage": "There is no version of this title to play yet.",
     "current": "Last played",
@@ -1843,6 +1857,10 @@
       "degraded": "Degraded"
     },
     "bitrate": "≈ {mbps, number, ::.#} Mbit/s",
+    "retention": {
+      "label": "Beyond retention",
+      "description": "Older than your providers’ retention ({days, plural, one {# day} other {# days}})"
+    },
     "age": "{days, plural, =0 {Today} one {# day old} other {# days old}}",
     "method": {
       "direct": "Direct play",
@@ -1976,6 +1994,7 @@
       "inVersions": "in “Versions”",
       "noneMovie": "There is no playable version of this movie yet.",
       "noneEpisode": "There is no playable version of this episode yet.",
+      "notAired": "Versions appear here once the episode has aired.",
       "error": "Versions not loaded · Play starts the server’s recommendation",
       "betterOnly": {
         "direct": "Best version {best}: direct here",
@@ -2348,7 +2367,8 @@
       "removeAllTitle": "Delete all downloads of this profile?",
       "removeAllMessage": "{count, plural, one {# download} other {# downloads}} ({size}) are deleted from this device. You can download them again later.",
       "removeAllConfirm": "Delete all",
-      "removedAll": "All downloads deleted"
+      "removedAll": "All downloads deleted",
+      "wifiOnlyShort": "Wi-Fi only"
     },
     "notification": {
       "episode": "{series} · S{season}, E{episode}"

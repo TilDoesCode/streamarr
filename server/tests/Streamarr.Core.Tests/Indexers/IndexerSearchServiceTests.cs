@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Streamarr.Core.Indexers;
 using Streamarr.Core.Providers;
 
@@ -23,11 +24,11 @@ public class IndexerSearchServiceTests
 
     [Theory]
     [InlineData(false, 262, 3)]
-    [InlineData(true, 100, 2)]
+    [InlineData(true, 100, 3)]
     public async Task Pagination_LoadsAllPages_AndStopsWhenIndexerIgnoresOffset(
         bool ignoresOffset, int expectedItems, int expectedRequests)
     {
-        var offsets = new List<int>();
+        var offsets = new ConcurrentBag<int>();
         var handler = new StubHttpMessageHandler(request =>
         {
             var offsetParameter = request.RequestUri!.Query.TrimStart('?').Split('&')
@@ -48,7 +49,131 @@ public class IndexerSearchServiceTests
         Assert.Equal(expectedItems, Assert.Single(result.Outcomes).ItemCount);
         Assert.Equal(262, Assert.Single(result.Outcomes).TotalCount);
         Assert.Equal(expectedRequests, offsets.Count);
-        Assert.Equal(Enumerable.Range(0, expectedRequests).Select(i => i * 100), offsets);
+        Assert.Equal(Enumerable.Range(0, expectedRequests).Select(i => i * 100), offsets.Order());
+    }
+
+    [Fact]
+    public async Task Pages_RunConcurrently_AndMergeByOffset_DedupingGuids()
+    {
+        var offsetTwoStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new PagingClient(async (query, ct) =>
+        {
+            if (query.Offset == 2)
+                await offsetTwoStarted.Task.WaitAsync(ct);
+            if (query.Offset == 4)
+                offsetTwoStarted.SetResult();
+            return Feed(6, query.Offset switch { 0 => [0, 1], 2 => [1, 3], _ => [4, 5] });
+        });
+        var options = new IndexerSearchOptions { PerIndexerPageConcurrency = 2, PerIndexerRateLimitMilliseconds = 0 };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var result = await Service(client, [NewznabFixtures.Indexer("Alpha")], options).SearchAsync(Query, timeout.Token);
+
+        Assert.Equal(["0", "1", "3", "4", "5"], result.Releases.Select(r => r.Title));
+        Assert.True(Assert.Single(result.Outcomes).Succeeded);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PageFailure_RetriesOnlyThatOffset_AndKeepsOtherPages(bool recovers)
+    {
+        var requests = new ConcurrentDictionary<int, int>();
+        var client = new PagingClient((query, _) =>
+        {
+            var attempts = requests.AddOrUpdate(query.Offset, 1, (_, count) => count + 1);
+            if (query.Offset == 2 && (!recovers || attempts == 1))
+                throw new NewznabRequestException("Temporary failure");
+            return Task.FromResult(Feed(6, [query.Offset, query.Offset + 1]));
+        });
+        var options = new IndexerSearchOptions
+        {
+            PerIndexerRateLimitMilliseconds = 0,
+            MaxTransientRetries = 1,
+            RetryBaseDelayMilliseconds = 0,
+            RetryMaxDelayMilliseconds = 0,
+        };
+        var service = Service(client, [NewznabFixtures.Indexer("Alpha")], options);
+        var result = await service.SearchAsync(Query, default);
+
+        Assert.Equal([1, 2, 1], requests.OrderBy(pair => pair.Key).Select(pair => pair.Value));
+        Assert.Equal(recovers, Assert.Single(result.Outcomes).Succeeded);
+        Assert.Equal(recovers ? ["0", "1", "2", "3", "4", "5"] : new[] { "0", "1", "4", "5" },
+            result.Releases.Select(r => r.Title));
+    }
+
+    [Theory]
+    [InlineData(4, 8, 4)]
+    [InlineData(8, 4, 3)]
+    public async Task Pagination_UsesUpdatedTotalForLaterBatches(int initial, int updated, int expectedRequests)
+    {
+        var offsets = new ConcurrentBag<int>();
+        var client = new PagingClient((query, _) =>
+        {
+            offsets.Add(query.Offset);
+            var total = query.Offset == 0 ? initial : updated;
+            return Task.FromResult(Feed(total,
+                Enumerable.Range(query.Offset, Math.Clamp(total - query.Offset, 0, 2)).ToArray()));
+        });
+        var options = new IndexerSearchOptions { PerIndexerPageConcurrency = 2, PerIndexerRateLimitMilliseconds = 0 };
+        var result = await Service(client, [NewznabFixtures.Indexer("Alpha")], options).SearchAsync(Query, default);
+
+        Assert.Equal(updated, result.Releases.Count);
+        Assert.Equal(Enumerable.Range(0, expectedRequests).Select(i => i * 2), offsets.Order());
+    }
+
+    [Fact]
+    public async Task BogusTotal_StillStopsAfterOneHundredOffsets()
+    {
+        var offsets = new ConcurrentBag<int>();
+        var client = new PagingClient((query, _) =>
+        {
+            offsets.Add(query.Offset);
+            return Task.FromResult(Feed(int.MaxValue, [query.Offset]));
+        });
+        var result = await Service(client, [NewznabFixtures.Indexer("Alpha")]).SearchAsync(Query, default);
+
+        Assert.Equal(Enumerable.Range(0, 100), offsets.Order());
+        Assert.Equal(100, result.Releases.Count);
+    }
+
+    [Fact]
+    public async Task CachedCaps_SetPageSize_WithoutAnExtraLookup()
+    {
+        var indexer = NewznabFixtures.Indexer("Alpha");
+        var limits = new IndexerPageLimits(TimeProvider.System);
+        var handler = new StubHttpMessageHandler(request =>
+        {
+            var query = request.RequestUri!.Query;
+            if (query.Contains("t=caps", StringComparison.Ordinal))
+                return StubHttpMessageHandler.Xml("<caps><limits max='400'/></caps>");
+            Assert.Contains("limit=400", query);
+            return StubHttpMessageHandler.Xml("<rss><channel/></rss>");
+        });
+        using var http = new HttpClient(handler);
+        var client = new NewznabClient(http, pageLimits: limits);
+        await client.GetCapabilitiesAsync(indexer, default);
+        var options = new IndexerSearchOptions { PerIndexerRateLimitMilliseconds = 0 };
+        var service = new IndexerSearchService(new InMemoryIndexerConfigStore([indexer]), client,
+            new IndexerRateLimiter(TimeSpan.Zero), new SearchCache(TimeSpan.Zero), options, pageLimits: limits);
+
+        await service.SearchAsync(Query, default);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    private static NewznabSearchResponse Feed(int total, int[] items)
+        => new()
+        {
+            Total = total,
+            Items = items.Select(i => FakeNewznabClient.Item(i.ToString(), 1000 + i, i.ToString())).ToArray(),
+        };
+
+    private sealed class PagingClient(Func<NewznabQuery, CancellationToken, Task<NewznabSearchResponse>> search) : INewznabClient
+    {
+        public Task<NewznabCapabilities> GetCapabilitiesAsync(IndexerConfig indexer, CancellationToken ct)
+            => throw new InvalidOperationException("The search must not ask for caps.");
+
+        public Task<NewznabSearchResponse> SearchAsync(IndexerConfig indexer, NewznabQuery query, CancellationToken ct)
+            => search(query, ct);
     }
 
     [Fact]

@@ -7,7 +7,7 @@
     "Indexer-reported sizes are nominal (variant/release nominalMbps x TMDB runtime); the generated clips are short.",
     "health: ready (default) | dead (missing articles) | degraded (STAT probes drop the connection).",
     "discover: title keys of the canned TMDB trending/popular lists (viewer home rows). Titles without releases (agent-327, wing-it: metadata only) exercise the empty-versions state; at most two are allowed.",
-    "lighthouse-logs (tmdbId 990001) is fictional: one long season (26 short episodes) for long episode strips; its artwork is generated (devworld:/ URLs, drawn into the cache and served in TMDB size classes under /devworld/art); English tagline only (German viewers get none)."
+    "lighthouse-logs (tmdbId 990001) is fictional: one long season (26 short episodes) for long episode strips plus a varied Season 2 (long/short titles, no overview, no air date or runtime, no versions, not aired) for stage layout stability; its artwork is generated (devworld:/ URLs, drawn into the cache and served in TMDB size classes under /devworld/art); English tagline only (German viewers get none)."
   ],
   "defaults": {
     "movieDurationSeconds": 180,
@@ -1839,6 +1839,100 @@
                   "recoveryPercent": 25
                 }
               ]
+            }
+          ]
+        },
+        {
+          "seasonNumber": 2,
+          "title": "Season 2",
+          "posterUrl": "devworld:/t/p/w780/lighthouse-logs-poster.jpg",
+          "episodes": [
+            {
+              "episodeNumber": 1,
+              "title": "The Keeper Who Stayed Through the Longest Winter the Island Had Ever Known",
+              "titleDe": "Der Wärter, der den längsten Winter blieb, den die Insel je erlebt hatte",
+              "airDate": "2025-01-06",
+              "runtimeMinutes": 52,
+              "overview": "The winter relief boat never comes, so the two keepers ration oil, coal and patience while the storm season stretches into its third month. Between logbook entries they argue about the old keeper's charts, find a sealed letter behind the lamp-room panel, and decide whether to light the reserve lens that has not turned since the war. By the last night the radio is silent, the ledger is full, and only one of them still believes the boat is coming.",
+              "overviewDe": "Das Winter-Versorgungsboot kommt nicht, also teilen die beiden Wärter Öl, Kohle und Geduld ein, während die Sturmzeit in ihren dritten Monat geht. Zwischen den Logbucheinträgen streiten sie über die Seekarten des alten Wärters, finden einen versiegelten Brief hinter der Verkleidung des Lampenraums und entscheiden, ob sie die Reservelinse entzünden, die sich seit dem Krieg nicht mehr gedreht hat. In der letzten Nacht schweigt das Funkgerät, das Logbuch ist voll, und nur noch einer glaubt an das Boot.",
+              "stillUrl": "devworld:/t/p/w1280/lighthouse-logs-s02e01.jpg",
+              "releases": [
+                {
+                  "name": "The.Lighthouse.Logs.S02E01.480p.WEB-DL.AAC2.0.H.264-DEVWORLD",
+                  "variant": "mp4-h264-aac-480p",
+                  "grabs": 31,
+                  "ageDays": 90
+                }
+              ]
+            },
+            {
+              "episodeNumber": 2,
+              "title": "Calm",
+              "titleDe": "Flaute",
+              "airDate": "2025-01-13",
+              "runtimeMinutes": 24,
+              "overview": null,
+              "overviewDe": null,
+              "stillUrl": "devworld:/t/p/w1280/lighthouse-logs-s02e02.jpg",
+              "releases": [
+                {
+                  "name": "The.Lighthouse.Logs.S02E02.480p.WEB-DL.AAC2.0.H.264-DEVWORLD",
+                  "variant": "mp4-h264-aac-480p",
+                  "grabs": 32,
+                  "ageDays": 83
+                }
+              ]
+            },
+            {
+              "episodeNumber": 3,
+              "title": "Short Entry",
+              "titleDe": "Kurzer Eintrag",
+              "airDate": "2025-01-20",
+              "runtimeMinutes": null,
+              "overview": "A page without a date turns up in the ledger.",
+              "overviewDe": "Im Logbuch taucht eine Seite ohne Datum auf.",
+              "stillUrl": "devworld:/t/p/w1280/lighthouse-logs-s02e03.jpg",
+              "releases": [
+                {
+                  "name": "The.Lighthouse.Logs.S02E03.480p.WEB-DL.AAC2.0.H.264-DEVWORLD",
+                  "variant": "mp4-h264-aac-480p",
+                  "grabs": 33,
+                  "ageDays": 76
+                }
+              ]
+            },
+            {
+              "episodeNumber": 4,
+              "title": "Empty Shelves",
+              "titleDe": "Leere Regale",
+              "airDate": "2025-01-27",
+              "runtimeMinutes": 24,
+              "overview": "Week 4 of the second winter: nothing on the indexer yet, so the episode has no playable version.",
+              "overviewDe": "Woche 4 des zweiten Winters: noch nichts beim Indexer, die Folge hat keine abspielbare Version.",
+              "stillUrl": "devworld:/t/p/w1280/lighthouse-logs-s02e04.jpg",
+              "releases": []
+            },
+            {
+              "episodeNumber": 5,
+              "title": "The Return of the Relief Boat and Everything It Carried Back to the Island",
+              "titleDe": "Die Rückkehr des Versorgungsboots und alles, was es zurück auf die Insel brachte",
+              "airDate": "2027-09-06",
+              "runtimeMinutes": 24,
+              "overview": "The relief boat is due back in the autumn. Nobody on the island knows what it will bring.",
+              "overviewDe": "Im Herbst soll das Versorgungsboot zurückkommen. Niemand auf der Insel weiß, was es bringt.",
+              "stillUrl": "devworld:/t/p/w1280/lighthouse-logs-s02e05.jpg",
+              "releases": []
+            },
+            {
+              "episodeNumber": 6,
+              "title": "Lights Out",
+              "titleDe": "Licht aus",
+              "airDate": null,
+              "runtimeMinutes": null,
+              "overview": null,
+              "overviewDe": null,
+              "stillUrl": "devworld:/t/p/w1280/lighthouse-logs-s02e06.jpg",
+              "releases": []
             }
           ]
         }

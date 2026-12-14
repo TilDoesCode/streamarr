@@ -101,6 +101,35 @@ beforeEach(resetWorld);
 afterEach(clearWorld);
 
 describe('versions sheet: bitrate vs. the measured connection', () => {
+  it('marks old releases and omits the age for releases without a post date', async () => {
+    world.handlers['/api/v1/viewer/catalog/works/tmdb-movie-123/versions'] = () =>
+      json(200, {
+        workId: 'tmdb-movie-123',
+        mediaType: 'movie',
+        retentionDays: 1800,
+        checkedAt: new Date().toISOString(),
+        versions: [
+          { ...VERSIONS[0], ageDays: 0, ageKnown: false },
+          { ...VERSIONS[1], ageDays: 0, ageKnown: true },
+          {
+            ...VERSIONS[2],
+            ageDays: 2000,
+            ageKnown: true,
+            beyondRetention: true,
+            retentionDays: 1800,
+          },
+        ],
+      });
+    await open('/versions/tmdb-movie-123?title=Sintel');
+
+    const old = await screen.findByTestId('version-3', {}, WAIT);
+    expect(within(old).getByTestId('beyond-retention')).toHaveTextContent('Beyond retention');
+    expect(old).toHaveAccessibleName(/Older than your providers’ retention .*1,800 days/);
+    expect(screen.getByTestId('version-2-meta')).toHaveTextContent(/\bToday\b/);
+    expect(screen.getByTestId('version-1-meta')).not.toHaveTextContent(/\bToday\b/);
+    expect(screen.getAllByTestId('beyond-retention')).toHaveLength(1);
+  });
+
   it('marks versions that do not fit or are tight, sends the measurement, and says why Play differs', async () => {
     setDeviceMbps(38);
     serveVersions(true);

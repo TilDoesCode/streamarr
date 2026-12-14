@@ -1,6 +1,7 @@
 // Per-icon imports: the lucide barrel ships all ~3700 icons (1.5 MB) because Metro does not tree-shake.
 export type { LucideIcon, LucideProps } from 'lucide-react-native';
 export { default as Activity } from 'lucide-react-native/icons/activity';
+export { default as AppWindow } from 'lucide-react-native/icons/app-window';
 export { default as ArrowLeft } from 'lucide-react-native/icons/arrow-left';
 export { default as ArrowRightLeft } from 'lucide-react-native/icons/arrow-right-left';
 export { default as AudioLines } from 'lucide-react-native/icons/audio-lines';
@@ -69,6 +70,7 @@ export { default as Trash2 } from 'lucide-react-native/icons/trash';
 export { default as TriangleAlert } from 'lucide-react-native/icons/triangle-alert';
 export { default as Tv } from 'lucide-react-native/icons/tv';
 export { default as UserPlus } from 'lucide-react-native/icons/user-plus';
+export { default as UserRound } from 'lucide-react-native/icons/user-round';
 export { default as Users } from 'lucide-react-native/icons/users';
 export { default as Volume2 } from 'lucide-react-native/icons/volume-2';
 export { default as VolumeX } from 'lucide-react-native/icons/volume-x';

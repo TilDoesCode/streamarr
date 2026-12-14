@@ -13175,12 +13175,24 @@ export interface components {
             mediaType: string | null;
             /** @description Ranked best first; only versions the server would play (rejected and known-dead ones are left out). */
             versions: components["schemas"]["VersionDto"][] | null;
+            /**
+             * Format: int32
+             * @description Longest advertised retention across enabled providers; null when unknown.
+             */
+            retentionDays?: number | null;
             /** Format: date-time */
             checkedAt: string;
             /** @description True when this list was not searched for this request (see `?refresh=true`). */
             fromCache?: boolean;
-            /** @description True when at least one indexer failed; such lists are not cached. */
+            /** @description True while the indexer search is running or when one or more requests failed. */
             incomplete?: boolean;
+            /** @description True when the list is past its freshness TTL but within its maximum cache age. */
+            stale?: boolean;
+            /**
+             * Format: int32
+             * @description Suggested delay before fetching versions again for a stale or incomplete list.
+             */
+            retryAfterSeconds?: number | null;
             /** @description True when `cachedOnly=true` found no cached list: `versions` is empty and a background lookup is queued. */
             cacheMiss?: boolean;
         };
@@ -13277,6 +13289,8 @@ export interface components {
             sizeBytes?: number;
             /** Format: int32 */
             ageDays?: number;
+            ageKnown?: boolean;
+            beyondRetention?: boolean;
             /** Format: int32 */
             grabs?: number;
             /** Format: int32 */
@@ -14964,6 +14978,8 @@ export interface components {
             /** Format: int32 */
             maxConnections?: number;
             /** Format: int32 */
+            retentionDays?: number | null;
+            /** Format: int32 */
             priority?: number;
             enabled?: boolean;
             isBackupOnly?: boolean;
@@ -15063,6 +15079,11 @@ export interface components {
             password?: string | null;
             /** Format: int32 */
             maxConnections?: number | null;
+            /**
+             * Format: int32
+             * @description Advertised retention in days. Omitted on update keeps the value; null clears it.
+             */
+            retentionDays?: number | null;
             /** Format: int32 */
             priority?: number | null;
             enabled?: boolean | null;
@@ -15185,6 +15206,8 @@ export interface components {
             releaseGroup?: string | null;
             /** Format: int32 */
             ageDays?: number;
+            ageKnown?: boolean;
+            beyondRetention?: boolean;
             /** Format: int32 */
             grabs?: number;
             /** Format: int32 */
@@ -16642,9 +16665,18 @@ export interface components {
             estimatedBitrateKbps?: number | null;
             /**
              * Format: int32
-             * @description Days since the release was posted.
+             * @description Whole days since the release was posted; zero when the age is unknown.
              */
             ageDays?: number;
+            /** @description Whether the age is known, including releases posted today. */
+            ageKnown?: boolean;
+            /** @description Whether the known age exceeds the longest advertised retention of all enabled providers. */
+            beyondRetention?: boolean;
+            /**
+             * Format: int32
+             * @description The retention in days that the version exceeds; null without a warning.
+             */
+            retentionDays?: number | null;
             /** @description `unknown` (not checked yet), `ready` or `degraded` (last resolve found missing articles). */
             health: string | null;
             /** @description `ready` or `downloading` when a pre-download of this version exists for the viewer; else null. */

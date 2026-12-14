@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import { createMMKV, deleteMMKV, type MMKV } from 'react-native-mmkv';
 
 import { deleteRecentSearches } from '@/lib/recent-searches';
+import { scopedStorageId } from '@/lib/storage';
 
 type QueryPersister = ReturnType<typeof experimental_createQueryPersister>;
 
@@ -16,7 +17,7 @@ const PREFIX = 'q';
 
 const caches = new Map<string, { storage: MMKV; persister: QueryPersister }>();
 
-const storageId = (accountId: string) => `streamarr.cache.${accountId}`;
+const storageId = (accountId: string) => scopedStorageId(`streamarr.cache.${accountId}`);
 
 function accountCache(accountId: string) {
   let cache = caches.get(accountId);

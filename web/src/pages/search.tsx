@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { retentionCopy } from "@/lib/retention-copy";
 import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -679,6 +680,14 @@ function DiscoveryFact({
   );
 }
 
+function RetentionBadge() {
+  return (
+    <Badge variant="destructive" title={retentionCopy.explanation}>
+      {retentionCopy.warning}
+    </Badge>
+  );
+}
+
 function DiscoveryRelease({
   release,
   rank,
@@ -691,7 +700,7 @@ function DiscoveryRelease({
   const facts = [
     release.indexer,
     formatBytes(release.sizeBytes),
-    release.ageDays != null ? `${release.ageDays}d old` : null,
+    release.ageKnown !== false && release.ageDays != null ? `${release.ageDays}d old` : null,
     release.grabs != null ? `${release.grabs} grabs` : null,
     `score ${release.score ?? 0}`,
   ].filter(Boolean);
@@ -716,6 +725,7 @@ function DiscoveryRelease({
                 <Badge key={language} variant="muted" className="font-mono text-[10px]">{language}</Badge>
               ))}
               <HealthBadge status={release.health} />
+              {release.beyondRetention && <RetentionBadge />}
             </div>
           </div>
         </div>
@@ -1060,7 +1070,10 @@ function ReleaseRow({ work, release }: { work: DebugWorkDto; release: DebugRelea
         </td>
         <td className="px-2 py-2 text-muted-foreground">{release.indexer}</td>
         <td className="px-2 py-2 text-right tabular-nums">{formatBytes(release.sizeBytes)}</td>
-        <td className="px-2 py-2 text-right tabular-nums">{release.ageDays ?? "—"}d</td>
+        <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">
+          {release.ageKnown !== false && release.ageDays != null ? `${release.ageDays}d` : "—"}
+          {release.beyondRetention && <span className="ml-2"><RetentionBadge /></span>}
+        </td>
         <td className="px-2 py-2 text-right tabular-nums">{release.grabs ?? 0}</td>
         <td className="px-2 py-2 text-right">
           {release.rejected ? (

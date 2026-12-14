@@ -64,6 +64,10 @@ here. Usenet down: `PUT /api/v1/config/providers/devworld-nntp` with `"username"
 login; `"user"` restores it); search degraded: add an indexer whose host ends in `.down.invalid`. A viewer
 `GET /api/v1/viewer/diagnostics?refresh=true` checks at once.
 
+The mock provider advertises 1,000 days of retention. For a mix of ages and warning
+states, open the versions of Tears of Steel. Its DVD release is 3,000 days old and
+carries the **Beyond retention** chip.
+
 Usenet speed test (`POST /api/v1/viewer/diagnostics/usenet-speed`, the app's "Streaming-Strecke"): the mock provider
 lists one ~768 KiB test article (`devworld-speedtest@streamarr.invalid`) in its groups, so the test finds it like on a
 real provider. `POST /devworld/usenet-speed` with `{"mbps": 24}` limits that article to a 24 Mbit/s line shared by all
@@ -96,7 +100,10 @@ TMDB (`null`, kept on purpose as a client edge case). Sherlock has both.
 fictional series with one long season of 26 episodes, one 480p H.264/AAC release each (variant `mp4-h264-aac-480p`,
 60 s clips), for long episode strips (TV second-position snap, scrolling). Its artwork is generated (a lighthouse at
 sea: poster with the English or German title, a backdrop, one still per episode in a changing mood); it is the last
-title of the `popular-series` row. Its tagline exists in English only, so German viewers get `tagline: null`. The harness raises
+title of the `popular-series` row. Its tagline exists in English only, so German viewers get `tagline: null`. Season 2
+(`s02e01` … `s02e06`) varies the episode data for the series stage's layout stability: a long two-line title with a long
+overview, a short title without overview, a short overview, an aired episode without releases ("no version"), a
+not-aired episode (air date 2027-09-06) and one without air date and overview. The harness raises
 `Streamarr:MaxSessions` to 256 so every release keeps a live stream session at once.
 
 `discover` lists the work ids of the viewer home rows (`GET /api/v1/viewer/catalog/discover`)

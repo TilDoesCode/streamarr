@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using Streamarr.Server.Options;
 using Streamarr.Core.Media;
 using Streamarr.Core.Parser;
 using Streamarr.Core.Profiles;
@@ -56,8 +58,10 @@ public sealed partial class ViewerCatalogService(
     ReleaseEvaluator evaluator,
     Services.Diagnostics.UsenetSpeedTestService usenetSpeed,
     ResolvedFileStore resolvedFiles,
+    ProviderConfigService providers,
     TimeProvider time,
-    ILogger<ViewerCatalogService> logger)
+    ILogger<ViewerCatalogService> logger,
+    IOptions<StreamarrOptions> options)
 {
     /// <summary>Client name viewer playback resolves with; local availability is scoped to it and the viewer id.</summary>
     public const string PlaybackClient = WatchStateService.EventSource;
@@ -342,7 +346,7 @@ public sealed partial class ViewerCatalogService(
         int? measuredBandwidthKbps = null)
         => await VersionsAsync(viewer, key, refresh, cachedOnly, device,
             caps is null ? null : new PlayContext(caps, preferences ?? PlaybackPreferences.Default, await media.ServerAsync(ct)), audioLanguages, ct,
-            Legs(measuredBandwidthKbps));
+            Legs(measuredBandwidthKbps), allowEarly: !refresh);
 
     /// <summary>The measured legs for bitrate checks: the device's own measurement (sent by the client) and the server's recent Usenet test.</summary>
     public BandwidthLegs Legs(int? deviceKbps)
@@ -350,29 +354,36 @@ public sealed partial class ViewerCatalogService(
 
     private async Task<CatalogVersionsResponse> VersionsAsync(
         ViewerEntity viewer, WorkKey key, bool refresh, bool cachedOnly, DeviceHints? device, PlayContext? play,
-        IReadOnlyList<string>? audioLanguages, CancellationToken ct, BandwidthLegs? legs = null)
+        IReadOnlyList<string>? audioLanguages, CancellationToken ct, BandwidthLegs? legs = null, bool allowEarly = false)
     {
-        if (await WorkReleasesAsync(viewer, key, refresh, cachedOnly, ct) is not { } work)
-            return CacheMiss(key);
+        var work = await WorkReleasesAsync(viewer, key, refresh, cachedOnly, ct, allowEarly);
+        var retentionDays = await providers.EffectiveRetentionDaysAsync(ct);
+        if (work is null)
+            return CacheMiss(key) with { RetentionDays = retentionDays };
         var lastPlayed = await LastPlayedAsync(viewer, key, work.Releases.Releases, ct);
-        var versions = MapVersions(viewer, key, work.Releases, work.Runtime, work.PackEpisodes, device, play, audioLanguages, lastPlayed, legs).Versions;
+        var versions = MapVersions(viewer, key, work.Releases, work.Runtime, work.PackEpisodes, device, play, audioLanguages, lastPlayed, legs, retentionDays: retentionDays).Versions;
         return new CatalogVersionsResponse
         {
             WorkId = key.WorkId,
             MediaType = MediaTypeOf(key),
             Versions = versions,
+            RetentionDays = retentionDays,
             CheckedAt = work.CheckedAt,
             FromCache = work.FromCache,
             Incomplete = work.Incomplete,
+            Stale = work.Stale,
+            RetryAfterSeconds = work.RetryAfterSeconds,
         };
     }
 
     /// <summary>The cached (or searched) releases of a movie or episode and what ranking them needs; <see cref="Season"/> is the episode's season list.</summary>
     private sealed record WorkReleases(
-        VersionList Releases, int? Runtime, int PackEpisodes, DateTimeOffset CheckedAt, bool FromCache, bool Incomplete, SeasonVersions? Season);
+        VersionList Releases, int? Runtime, int PackEpisodes, DateTimeOffset CheckedAt, bool FromCache, bool Incomplete, SeasonVersions? Season,
+        bool Stale = false, int? RetryAfterSeconds = null);
 
     /// <summary>Age gate, then the work's releases; null for a cached-only request whose list is not cached.</summary>
-    private async Task<WorkReleases?> WorkReleasesAsync(ViewerEntity viewer, WorkKey key, bool refresh, bool cachedOnly, CancellationToken ct)
+    private async Task<WorkReleases?> WorkReleasesAsync(
+        ViewerEntity viewer, WorkKey key, bool refresh, bool cachedOnly, CancellationToken ct, bool allowEarly = false)
     {
         switch (key)
         {
@@ -382,12 +393,12 @@ public sealed partial class ViewerCatalogService(
                 Gate(viewer, key.WorkId, movie.OfficialRating);
                 var lookup = cachedOnly
                     ? versionCache.TryPeekLookup<MovieVersions>(MovieKey(movieId))
-                    : await versionCache.GetAsync(MovieKey(movieId), refresh, _ => MovieVersionsAsync(movie, key.WorkId), v => !v.Incomplete, ct);
+                    : await versionCache.GetAsync<MovieVersions>(MovieKey(movieId), refresh,
+                        publish => MovieVersionsAsync(movie, key.WorkId, publish), v => v.Incomplete, ct, allowEarly);
                 if (lookup is null)
                     return null;
-                var releases = MovieList(lookup.Value);
-                specs.Record(key.WorkId, BestSpec(releases.Releases), HasLive(releases.Releases));
-                return new WorkReleases(releases, movie.RuntimeMinutes, 1, lookup.CheckedAt, lookup.FromCache, lookup.Value.Incomplete, null);
+                return new WorkReleases(MovieList(lookup.Value), movie.RuntimeMinutes, 1, lookup.CheckedAt, lookup.FromCache,
+                    lookup.Value.Incomplete, null, lookup.Stale, lookup.RetryAfterSeconds);
             }
             case { Kind: WorkKind.Episode, TmdbId: { } seriesId, Season: { } seasonNumber, Episode: { } episodeNumber }:
             {
@@ -395,13 +406,14 @@ public sealed partial class ViewerCatalogService(
                 Gate(viewer, key.WorkId, catalog.Series.OfficialRating);
                 var lookup = cachedOnly
                     ? versionCache.TryPeekLookup<SeasonVersions>(SeasonKey(seriesId, seasonNumber))
-                    : await SeasonVersionsAsync(seriesId, seasonNumber, refresh, ct);
+                    : await SeasonVersionsAsync(seriesId, seasonNumber, refresh, ct, allowEarly);
                 if (lookup is null)
                     return null;
                 if (!lookup.Value.Episodes.ContainsKey(episodeNumber))
                     throw ViewerProblem.NotFound("episode_not_found", "The episode was not found.");
                 return new WorkReleases(EpisodeList(lookup.Value, episodeNumber), lookup.Value.RuntimeMinutes.GetValueOrDefault(episodeNumber),
-                    lookup.Value.EpisodeCount, lookup.CheckedAt, lookup.FromCache, lookup.Value.Incomplete, lookup.Value);
+                    lookup.Value.EpisodeCount, lookup.CheckedAt, lookup.FromCache, lookup.Value.Incomplete, lookup.Value,
+                    lookup.Stale, lookup.RetryAfterSeconds);
             }
             default:
                 throw ViewerProblem.BadRequest("invalid_work_id", "Versions are listed for TMDB movie and episode ids only.");
@@ -481,10 +493,10 @@ public sealed partial class ViewerCatalogService(
             {
                 case { Kind: WorkKind.Movie, TmdbId: { } movieId }:
                     runtime = (await _tmdb.GetMovieAsync(movieId, ct))?.RuntimeMinutes;
-                    releases = versionCache.TryPeek<MovieVersions>(MovieKey(movieId)) is { } movie ? MovieList(movie) : null;
+                    releases = versionCache.TryPeekLookup<MovieVersions>(MovieKey(movieId))?.Value is { } movie ? MovieList(movie) : null;
                     break;
                 case { Kind: WorkKind.Episode, TmdbId: { } seriesId, Season: { } season, Episode: { } episode }:
-                    if (versionCache.TryPeek<SeasonVersions>(SeasonKey(seriesId, season)) is { } cached)
+                    if (versionCache.TryPeekLookup<SeasonVersions>(SeasonKey(seriesId, season))?.Value is { } cached)
                     {
                         releases = cached.Episodes.ContainsKey(episode) ? EpisodeList(cached, episode) : null;
                         runtime = cached.RuntimeMinutes.GetValueOrDefault(episode);
@@ -499,20 +511,37 @@ public sealed partial class ViewerCatalogService(
         }
 
         var local = LocalAvailability(viewer, key);
+        var retentionDays = await providers.EffectiveRetentionDaysAsync(ct);
         if (releases is not null)
         {
             var (versions, mergedInto) = MapVersions(viewer, key, releases, runtime, packEpisodes, null, play, audioLanguages,
-                await LastPlayedAsync(viewer, key, releases.Releases, ct), Legs(measuredBandwidthKbps));
+                await LastPlayedAsync(viewer, key, releases.Releases, ct), Legs(measuredBandwidthKbps), retentionDays: retentionDays);
             var kept = mergedInto.GetValueOrDefault(releaseId, releaseId);
             if (versions.FirstOrDefault(v => v.ReleaseId == kept) is { } ranked)
-                return kept == releaseId ? ranked : ranked with { ReleaseId = releaseId, Local = local.GetValueOrDefault(releaseId) };
+            {
+                if (kept == releaseId)
+                    return ranked;
+
+                var copy = releases.Releases.First(r => r.Release.ReleaseId == releaseId).Release;
+                var ageDays = copy.GetAgeDays(time.GetUtcNow());
+                var beyondRetention = ageDays > retentionDays;
+                return ranked with
+                {
+                    ReleaseId = releaseId,
+                    Local = local.GetValueOrDefault(releaseId),
+                    AgeDays = ageDays ?? 0,
+                    AgeKnown = ageDays.HasValue,
+                    BeyondRetention = beyondRetention,
+                    RetentionDays = beyondRetention ? retentionDays : null,
+                };
+            }
         }
         if (releaseStore.Get(releaseId, key.WorkId) is not { } registered)
             return null;
         var parsed = ReleaseParser.Parse(registered.Release.Title);
         var estimated = VersionMapper.EstimatedKbps(registered.Release.SizeBytes, runtime, VersionMapper.IsSeasonPack(parsed) ? packEpisodes : 1);
         return VersionMapper.Map(registered.Release, parsed, 0, healthCache.Get(releaseId) ?? registered.Release.Health,
-            local.GetValueOrDefault(releaseId), estimated, null);
+            local.GetValueOrDefault(releaseId), estimated, null, time.GetUtcNow(), retentionDays);
     }
 
     /// <summary>The device order of the work's versions, copies of one release merged (<c>MergedInto</c>: copy id → listed id).</summary>
@@ -520,7 +549,7 @@ public sealed partial class ViewerCatalogService(
     private (List<VersionDto> Versions, Dictionary<string, string> MergedInto) MapVersions(
         ViewerEntity viewer, WorkKey key, VersionList releases, int? runtime, int packEpisodes,
         DeviceHints? device, PlayContext? play, IReadOnlyList<string>? audioLanguages, LastPlayed? lastPlayed = null, BandwidthLegs? legs = null,
-        Dictionary<string, OfflinePrediction>? offline = null)
+        Dictionary<string, OfflinePrediction>? offline = null, int? retentionDays = null)
     {
         var local = LocalAvailability(viewer, key);
         var ranking = rankingProfiles.ForViewer(viewer, key.Kind == WorkKind.Movie ? MediaType.Movie : MediaType.Tv);
@@ -530,6 +559,7 @@ public sealed partial class ViewerCatalogService(
         var affinity = ViewerReleaseAffinity.Points(
             lastPlayed?.Title, ranked.Select(r => (r.Release.Title, ViewerAudioLanguages.LanguagePoints(r.Parsed.Languages, profile, ranking.Profile))).ToList());
         var versions = new List<(VersionDto Version, string? Class, int Score)>(ranked.Count);
+        var now = time.GetUtcNow();
         foreach (var (release, parsed, health, score) in ranked)
         {
             var estimated = VersionMapper.EstimatedKbps(release.SizeBytes, runtime, VersionMapper.IsSeasonPack(parsed) ? packEpisodes : 1);
@@ -544,7 +574,7 @@ public sealed partial class ViewerCatalogService(
             var localState = local.GetValueOrDefault(release.ReleaseId);
             var transcodes = (playClass ?? prediction?.Method) == PlayClass.Transcode;
             var fit = ViewerBandwidthFit.Evaluate(estimated, localState, transcodes, legs ?? BandwidthLegs.None);
-            var version = VersionMapper.Map(release, parsed, versions.Count + 1, health, localState, estimated, prediction)
+            var version = VersionMapper.Map(release, parsed, versions.Count + 1, health, localState, estimated, prediction, now, retentionDays)
                 with
                 {
                     Affinity = points >= ViewerReleaseAffinity.VariantBonus,
@@ -695,12 +725,16 @@ public sealed partial class ViewerCatalogService(
 
     private const string LocalReady = "ready";
 
-    private async Task<CachedLookup<SeasonVersions>> SeasonVersionsAsync(int tmdbId, int seasonNumber, bool refresh, CancellationToken ct)
+    private Task<CachedLookup<SeasonVersions>> SeasonVersionsAsync(
+        int tmdbId, int seasonNumber, bool refresh, CancellationToken ct, bool allowEarly = false)
+        => versionCache.GetAsync<SeasonVersions>(SeasonKey(tmdbId, seasonNumber), refresh,
+            publish => ComputeSeasonAsync(tmdbId, seasonNumber, publish), v => v.Incomplete, ct, allowEarly);
+
+    private void RecordSeasonSpecs(int tmdbId, int seasonNumber, SeasonVersions versions)
     {
-        var lookup = await versionCache.GetAsync(SeasonKey(tmdbId, seasonNumber), refresh, _ => ComputeSeasonAsync(tmdbId, seasonNumber), v => !v.Incomplete, ct);
         CatalogSpecDto? seasonBest = null;
         var seasonAvailable = false;
-        foreach (var (episode, releases) in lookup.Value.Episodes)
+        foreach (var (episode, releases) in versions.Episodes)
         {
             var best = BestSpec(releases);
             var available = HasLive(releases);
@@ -710,7 +744,6 @@ public sealed partial class ViewerCatalogService(
                 seasonBest = best;
         }
         specs.Record(TvCatalogService.SeasonWorkId(tmdbId, seasonNumber), seasonBest, seasonAvailable);
-        return lookup;
     }
 
     /// <summary>Spec labels of the first version by quality that is not known dead.</summary>
@@ -725,7 +758,10 @@ public sealed partial class ViewerCatalogService(
         return null;
     }
 
-    private async Task<MovieVersions> MovieVersionsAsync(TmdbMatch localized, string workId)
+    private ViewerSearchWindow SearchWindow() => new(options.Value.ViewerVersionsMaxIndexerPages,
+        options.Value.ViewerVersionsMaxResultsPerIndexer, TimeSpan.FromSeconds(options.Value.ViewerVersionsSoftDeadlineSeconds));
+
+    private async Task<MovieVersions> MovieVersionsAsync(TmdbMatch localized, string workId, Action<MovieVersions> publish)
     {
         // Indexer queries use the server's metadata language, never the viewer's.
         using var language = TmdbLanguage.Use(null);
@@ -736,17 +772,23 @@ public sealed partial class ViewerCatalogService(
         try
         {
             var aggregation = await search.SearchAsync(
-                new SearchQuery { Q = movie.Title, Type = "movie", TmdbId = movie.TmdbId, DraftProfile = canonical.Profile },
-                admission.CancellationToken);
+                new SearchQuery { Q = movie.Title, Type = "movie", TmdbId = movie.TmdbId, DraftProfile = canonical.Profile, ResolvedTarget = movie },
+                admission.CancellationToken, SearchWindow(), snapshot => publish(Map(snapshot, incomplete: true)));
             if (SearchController.AllIndexersUnavailable(aggregation.Outcomes))
                 throw SearchUnavailable("Every configured indexer is temporarily unavailable; retry shortly.");
-            var work = aggregation.Works.FirstOrDefault(w => w.WorkId == workId);
-            var releases = (work?.Releases ?? []).Select(Parse).ToList();
-            return new MovieVersions(releases, aggregation.Outcomes.Any(o => !o.Succeeded), canonical.Key, work?.RuntimeMinutes);
+            var result = Map(aggregation, aggregation.Outcomes.Any(o => !o.Succeeded));
+            specs.Record(workId, BestSpec(result.Releases), HasLive(result.Releases));
+            return result;
         }
         catch (OperationCanceledException) when (admission.DeadlineExceeded)
         {
             throw SearchUnavailable("Search exceeded its server deadline; retry shortly.");
+        }
+
+        MovieVersions Map(SearchAggregation aggregation, bool incomplete)
+        {
+            var work = aggregation.Works.FirstOrDefault(w => w.WorkId == workId);
+            return new MovieVersions((work?.Releases ?? []).Select(Parse).ToList(), incomplete, canonical.Key, work?.RuntimeMinutes);
         }
     }
 
@@ -762,29 +804,37 @@ public sealed partial class ViewerCatalogService(
         }
     }
 
-    private async Task<SeasonVersions> ComputeSeasonAsync(int tmdbId, int seasonNumber)
+    private async Task<SeasonVersions> ComputeSeasonAsync(int tmdbId, int seasonNumber, Action<SeasonVersions> publish)
     {
         using var language = TmdbLanguage.Use(null);
         var canonical = rankingProfiles.ServerDefault(MediaType.Tv);
         using var admission = await searchGate.TryEnterAsync(SearchOperation.ViewerVersions, CancellationToken.None) ?? throw CapacityReached();
         try
         {
-            var overlay = await tv.GetSeasonReleasesAsync(tmdbId, seasonNumber, profileId: null, admission.CancellationToken, canonical.Profile, includeRejected: true)
+            var overlay = await tv.GetSeasonReleasesAsync(tmdbId, seasonNumber, profileId: null, admission.CancellationToken,
+                canonical.Profile, includeRejected: true, SearchWindow(), snapshot => publish(Map(snapshot, incomplete: true)))
                           ?? throw ViewerProblem.NotFound("season_not_found", "The season was not found.");
             if (SearchController.AllIndexersUnavailable(overlay.Outcomes))
                 throw SearchUnavailable("Every configured indexer is temporarily unavailable; retry shortly.");
+            var result = Map(overlay, overlay.Outcomes.Any(o => !o.Succeeded));
+            RecordSeasonSpecs(tmdbId, seasonNumber, result);
+            return result;
+        }
+        catch (OperationCanceledException) when (admission.DeadlineExceeded)
+        {
+            throw SearchUnavailable("Search exceeded its server deadline; retry shortly.");
+        }
+
+        SeasonVersions Map(SeasonReleaseOverlay overlay, bool incomplete)
+        {
             var fallbackRuntime = overlay.Series.Series.RuntimeMinutes;
             return new SeasonVersions(
                 overlay.EpisodeReleases.ToDictionary(p => p.Key, p => (IReadOnlyList<ParsedRelease>)p.Value.Select(Parse).ToList()),
                 overlay.Season.Episodes.GroupBy(e => e.EpisodeNumber).ToDictionary(g => g.Key, g => g.First().RuntimeMinutes ?? fallbackRuntime),
                 overlay.Season.Episodes.Count,
-                overlay.Outcomes.Any(o => !o.Succeeded),
+                incomplete,
                 canonical.Key,
                 fallbackRuntime);
-        }
-        catch (OperationCanceledException) when (admission.DeadlineExceeded)
-        {
-            throw SearchUnavailable("Search exceeded its server deadline; retry shortly.");
         }
     }
 
@@ -973,8 +1023,8 @@ public sealed partial class ViewerCatalogService(
             if (await _tmdb.GetMovieAsync(target.TmdbId, ct) is not { } movie)
                 return;
             var workId = $"tmdb-movie-{target.TmdbId}";
-            var lookup = await versionCache.GetAsync(MovieKey(target.TmdbId), false, _ => MovieVersionsAsync(movie, workId), v => !v.Incomplete, ct);
-            specs.Record(workId, BestSpec(lookup.Value.Releases), HasLive(lookup.Value.Releases));
+            await versionCache.GetAsync<MovieVersions>(MovieKey(target.TmdbId), false,
+                publish => MovieVersionsAsync(movie, workId, publish), v => v.Incomplete, ct);
             return;
         }
         var season = target.Season;

@@ -1,8 +1,11 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
+import { profileScope } from '@/lib/storage';
+
 import { createFakeDownloadEngine } from './fake';
 import { disallowedHeaders } from './http-policy';
+import { scopeDownloadEngine } from './profile-scope';
 import type {
   DownloadEngine,
   EngineClock,
@@ -226,8 +229,11 @@ function createDownloadEngine(): DownloadEngine {
   return native ? nativeDownloadEngine(native) : unsupportedDownloadEngine;
 }
 
-/** The device's download engine; `isSupported` is false on web, Apple TV and builds without the native module. */
-export const downloadEngine: DownloadEngine = createDownloadEngine();
+/** The device's download engine (as the current Streamybox profile sees it); `isSupported` is false on web, Apple TV and builds without the native module. */
+export const downloadEngine: DownloadEngine = scopeDownloadEngine(
+  createDownloadEngine(),
+  profileScope
+);
 
 // Dev builds: reachable from Argent's debugger-evaluate (device tests drive the engine directly).
 if (__DEV__)

@@ -1,10 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
 
 import { AppError } from '@/api/errors';
+import { scopedStorageId } from '@/lib/storage';
 
 import { parseTokens, type TokenVault } from './types';
 
-const key = (accountId: string) => `streamarr.tokens.${accountId}`;
+// Per Streamybox profile: the same server account signed in twice keeps two sessions.
+const key = (accountId: string) => scopedStorageId(`streamarr.tokens.${accountId}`);
 const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };

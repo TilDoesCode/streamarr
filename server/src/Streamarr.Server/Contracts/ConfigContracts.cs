@@ -77,6 +77,7 @@ public sealed record ProviderResponse
     public string? Password { get; init; }
     public bool HasPassword { get; init; }
     public int MaxConnections { get; init; }
+    public int? RetentionDays { get; init; }
     public int Priority { get; init; }
     public bool Enabled { get; init; }
     public bool IsBackupOnly { get; init; }
@@ -98,6 +99,7 @@ public sealed record ProviderResponse
         Password = SecretMasking.Masked(e.PasswordEncrypted),
         HasPassword = !string.IsNullOrEmpty(e.PasswordEncrypted),
         MaxConnections = e.MaxConnections,
+        RetentionDays = e.RetentionDays,
         Priority = e.Priority,
         Enabled = e.Enabled,
         IsBackupOnly = e.IsBackupOnly,

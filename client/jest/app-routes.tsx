@@ -31,6 +31,16 @@ import SettingsLayout, {
 import SettingsRoute from '@/app/(app)/(tabs)/(settings)/settings';
 import CapabilitiesRoute from '@/app/(app)/(tabs)/(settings)/capabilities';
 import ConnectionRoute from '@/app/(app)/(tabs)/(settings)/connection';
+import SettingsAccountRoute from '@/app/(app)/(tabs)/(settings)/settings/account';
+import SettingsProfileRoute from '@/app/(app)/(tabs)/(settings)/settings/profile';
+import SettingsPasswordRoute from '@/app/(app)/(tabs)/(settings)/settings/password';
+import SettingsEmailRoute from '@/app/(app)/(tabs)/(settings)/settings/email';
+import SettingsTwoFactorRoute from '@/app/(app)/(tabs)/(settings)/settings/two-factor';
+import SettingsDevicesRoute from '@/app/(app)/(tabs)/(settings)/settings/devices';
+import SettingsPlaybackRoute from '@/app/(app)/(tabs)/(settings)/settings/playback';
+import SettingsDownloadsRoute from '@/app/(app)/(tabs)/(settings)/settings/downloads';
+import SettingsAppRoute from '@/app/(app)/(tabs)/(settings)/settings/app';
+import SettingsAboutRoute from '@/app/(app)/(tabs)/(settings)/settings/about';
 import ChangePasswordRoute from '@/app/(onboarding)/sign-in/change-password';
 import EmailCodeRoute from '@/app/(onboarding)/sign-in/email-code';
 import SignInRoute from '@/app/(onboarding)/sign-in/index';
@@ -71,6 +81,16 @@ export const appRoutes = {
   '(app)/(tabs)/(settings)/settings': SettingsRoute,
   '(app)/(tabs)/(settings)/capabilities': CapabilitiesRoute,
   '(app)/(tabs)/(settings)/connection': ConnectionRoute,
+  '(app)/(tabs)/(settings)/settings/account': SettingsAccountRoute,
+  '(app)/(tabs)/(settings)/settings/profile': SettingsProfileRoute,
+  '(app)/(tabs)/(settings)/settings/password': SettingsPasswordRoute,
+  '(app)/(tabs)/(settings)/settings/email': SettingsEmailRoute,
+  '(app)/(tabs)/(settings)/settings/two-factor': SettingsTwoFactorRoute,
+  '(app)/(tabs)/(settings)/settings/devices': SettingsDevicesRoute,
+  '(app)/(tabs)/(settings)/settings/playback': SettingsPlaybackRoute,
+  '(app)/(tabs)/(settings)/settings/downloads': SettingsDownloadsRoute,
+  '(app)/(tabs)/(settings)/settings/app': SettingsAppRoute,
+  '(app)/(tabs)/(settings)/settings/about': SettingsAboutRoute,
   '(app)/(tabs)/(home,search,movies,series,mylist)/movie/[id]': MovieRoute,
   '(app)/(tabs)/(home,search,movies,series,mylist)/series/[id]/index': SeriesRoute,
   '(app)/(tabs)/(home,search,movies,series,mylist)/series/[id]/season/[n]': SeasonRoute,

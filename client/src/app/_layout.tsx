@@ -17,6 +17,7 @@ import { DownloadsProvider } from '@/downloads/provider';
 import { useDeviceLanguageSync } from '@/i18n';
 import { MotionConfig } from '@/performance';
 import { releaseLaunchOrientation } from '@/lib/launch-orientation';
+import { watchProfile } from '@/lib/profile-switch';
 import { colors, DesignProvider, NAV_THEME, useAppFonts } from '@/theme';
 
 export { ErrorBoundary } from 'expo-router';
@@ -34,6 +35,8 @@ export default function RootLayout() {
       }),
     []
   );
+  // Streamybox: another profile reopens every store in its namespace.
+  useEffect(() => watchProfile(), []);
   const fontsReady = useAppFonts();
   if (!fontsReady) return null;
   return (

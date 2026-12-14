@@ -87,7 +87,39 @@ STREAMARR_EMBEDDED_SERVER=1 npx expo prebuild --platform android --no-clean
 `jniLibs/arm64-v8a`, the published server as `assets/embedded-server/server.zip`) and turns on legacy
 jniLibs packaging. The bundle is git-ignored; a prebuild without it fails with the build command, and
 `STREAMARR_EMBEDDED_SERVER=0` (phone builds) leaves the module out entirely so `embeddedServer.supported`
-is `false`. Dev builds have `/dev/server` (Settings → Developer) to start the server and read its log.
+is `false`. Dev builds have `/dev/server` (Settings → About → Developer) to start the server and read its log.
+
+## Streamybox profiles
+
+Streamybox shares Streamarr's app data across its profiles (the built-in server lives there), so the app separates
+each person's state itself. `modules/host-system` reads Streamybox's read-only current-profile contract v1 (provider
+`dev.streamybox.profiles.current`, permission `dev.streamybox.permission.PROFILE_READ`, granted to Streamarr's release
+signer by `knownSigner`; Streamybox docs/36) synchronously at startup and forwards its `dev.streamybox.profiles.CHANGED`
+broadcast (receiver registered at runtime, sender must hold Streamybox's signature permission).
+
+- **Per profile** (`scopedStorageId` / `profileSettings` in `src/lib/storage.ts`, suffix `.p-<profile id>`): account
+  list and last-used account, session tokens (SecureStore), React Query cache, recent searches, progress queue,
+  downloads index, language, performance mode, library tab, audio language and stats overlay preferences.
+- **Device-wide** (`deviceSettings`): bandwidth measurements, server clock offsets, player capability overrides, the
+  crash breadcrumb, the download engine's Wi-Fi/concurrency settings (last profile wins) and everything of the built-in
+  server (native settings and files).
+- **Downloads**: the index is per profile and so are the files: the native engine is shared, but each profile sees only
+  its own tasks and files under `profiles/<profile id>/` of the volume root (`src/downloads/engine/profile-scope.ts`), so
+  no profile sweeps or plays another's downloads. A title downloaded in two profiles is stored twice (no dedupe).
+- **Migration**: the first profile seen with the contract adopts the existing un-namespaced data (global key
+  `streamybox.legacyProfile`, written once) and keeps today's ids and paths; every other profile starts empty and
+  onboarding finds the built-in/local server as usual.
+- **Switch**: on CHANGED, and whenever the app comes to the front, the app re-reads the profile; if it differs from the
+  one the JS runtime started in, the player stops (stop report included, at most 3 s) and the JS app reloads
+  (`expo-updates` `reloadAsync`, `DevSettings.reload` in dev builds), so every store reopens in the new namespace. The
+  process and the built-in server keep running.
+- **Fallbacks**: other platforms, Android without Streamybox, an OS without the contract or a missing grant keep exactly
+  today's shared stores. If the contract exists but cannot be read, the app opens an empty `unavailable` namespace
+  (never another profile's data) and reloads once the profile can be read.
+- Data of a deleted Streamybox profile stays in its namespace until Streamarr's app data is cleared.
+- Testing on an emulator: a Streamybox profiles build with `ORG_GRADLE_PROJECT_streamyboxProfileReadDevCerts=<sha256 of
+a disposable signer>` and a Streamarr release build signed with that signer (`STREAMARR_ANDROID_KEYSTORE…`), see
+  `docs/client/journal/PROFILES.md`.
 
 ## iOS sideloading (AltStore / SideStore) and OTA updates
 
@@ -104,8 +136,8 @@ iOS builds are distributed unsigned; AltStore, SideStore or Sideloadly re-sign t
   installs with the same runtime get an OTA update, so native changes always arrive as a new IPA/APK.
   A local fingerprint differs from the shipped one if `node_modules` was modified (e.g. by a Gradle build
   rewriting a package's `AndroidManifest.xml`): reinstall the package before publishing from a dev machine.
-- **In the app** (`src/app-update/`): Settings → App updates shows the installed version, update and
-  runtime and has "Check for updates" (download, then restart). A required reinstall is detected from the
+- **In the app** (`src/app-update/`): Settings → App → App updates has "Check for updates" (download, then restart);
+  Settings → About shows the installed version, update and runtime. A required reinstall is detected from the
   release manifests on the `altstore` branch (`source.json` for iOS, `android.json` for Android TV, written by
   `scripts/release-android-manifest.mjs`): a newer build whose runtime differs from the installed one shows a
   banner on Home and opens AltStore/SideStore (else the IPA) or the APK download. A downloaded OTA update
@@ -175,5 +207,9 @@ iOS builds are distributed unsigned; AltStore, SideStore or Sideloadly re-sign t
 - Forms: `TextField` / `PasswordField`. On TV the field is a `Focusable` and only becomes an editable input
   while the keyboard is up (OK opens it), so Up/Down never get stuck moving the text cursor; `initialFocus`
   gives remote focus on TV and keyboard focus on desktop web.
+- Settings: `/settings` is an overview (profile card + one row per category with a one-line summary and, where it
+  matters, a status dot); each category is its own stack page in `src/app/(app)/(tabs)/(settings)/settings/` built on
+  `SettingsPage` (Account → profile, password, e-mail, two-step and devices pages; Playback; Downloads; App; About).
+  New settings go into their category page, never onto the overview.
 - `/dev/gallery` renders every component and state (linked from the placeholder home in dev builds).
 - `scripts/render-placeholder-assets.mjs` regenerates the placeholder icons, splash and TV art.

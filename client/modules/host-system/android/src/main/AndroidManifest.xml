@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Streamybox current-profile contract v1 (granted to Streamarr's release signer via knownSigner). -->
+  <uses-permission android:name="dev.streamybox.permission.PROFILE_READ" />
+  <queries>
+    <provider android:authorities="dev.streamybox.profiles.current" />
+  </queries>
+</manifest>

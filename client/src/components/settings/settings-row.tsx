@@ -14,6 +14,10 @@ export type SettingsRowProps = {
   /** Secondary line under the label. */
   description?: string;
   descriptionTestID?: string;
+  /** Line cap of the description (overview rows: one, so the row never changes height). */
+  descriptionLines?: number;
+  /** Stands in for the icon (a status dot). */
+  leading?: ReactNode;
   /** Right-aligned current value. */
   value?: string;
   valueTestID?: string;
@@ -38,6 +42,8 @@ export function SettingsRow({
   label,
   description,
   descriptionTestID,
+  descriptionLines = 3,
+  leading,
   value,
   valueTestID,
   badge,
@@ -52,7 +58,11 @@ export function SettingsRow({
   const design = useDesign();
   const head = (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: design.space.md }}>
-      {Icon ? <Icon size={design.px(22)} color={colors.foreground.muted} /> : null}
+      {leading ? (
+        <View style={{ width: design.px(22), alignItems: 'center' }}>{leading}</View>
+      ) : Icon ? (
+        <Icon size={design.px(22)} color={colors.foreground.muted} />
+      ) : null}
       <View style={{ flex: 1, gap: design.space.xxs }}>
         <View
           style={{
@@ -67,7 +77,11 @@ export function SettingsRow({
           {badge}
         </View>
         {description ? (
-          <Text testID={descriptionTestID} variant="caption" tone="muted" numberOfLines={3}>
+          <Text
+            testID={descriptionTestID}
+            variant="caption"
+            tone="muted"
+            numberOfLines={descriptionLines}>
             {description}
           </Text>
         ) : null}

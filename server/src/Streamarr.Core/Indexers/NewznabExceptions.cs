@@ -31,6 +31,7 @@ public sealed class NewznabRequestException : NewznabException
     }
 
     public bool IsTransient { get; }
+    public bool RateLimited { get; init; }
     public TimeSpan? RetryAfter { get; }
 }
 

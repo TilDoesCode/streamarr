@@ -103,6 +103,25 @@ public sealed class CatalogSpecTests
         }
     }
 
+    [Fact]
+    public void AgeUsesTheStoredDateAndDistinguishesTodayFromUnknown()
+    {
+        var now = new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
+        var release = new Release { ReleaseId = "r", Title = "Movie.2021.1080p", Indexer = "i", SizeBytes = 1 };
+        var parsed = ReleaseParser.Parse(release.Title);
+
+        var missing = VersionMapper.Map(release, parsed, 1, ReleaseHealth.Unknown, null, null, null, now, 10);
+        Assert.False(missing.AgeKnown);
+        Assert.False(missing.BeyondRetention);
+        var today = VersionMapper.Map(release with { PostedAt = now }, parsed, 1, ReleaseHealth.Unknown, null, null, null, now, 10);
+        Assert.True(today.AgeKnown);
+        Assert.Equal(0, today.AgeDays);
+        var aged = VersionMapper.Map(release with { PostedAt = now.AddDays(-11), AgeDays = 1 }, parsed,
+            1, ReleaseHealth.Unknown, null, null, null, now, 10);
+        Assert.Equal(11, aged.AgeDays);
+        Assert.True(aged.BeyondRetention);
+    }
+
     private static VersionDto Version(string name)
         => VersionMapper.Map(new Release { ReleaseId = "r", Title = name, Indexer = "i", SizeBytes = 1 }, ReleaseParser.Parse(name), 1, ReleaseHealth.Unknown, null, null, null);
 
