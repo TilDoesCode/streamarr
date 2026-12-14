@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from '@/components/icons';
 import { Focusable, FocusLift } from '@/components/focus';
+import { SettingsRow } from '@/components/settings';
 import { Button } from '@/components/ui/button';
 import { SkeletonText } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
@@ -250,11 +251,9 @@ export function useSettingsTabDot(): boolean {
   return hasProblem(useServiceStatusView());
 }
 
-/** Settings, first block: coloured dot + verdict; opens the diagnostics screen. */
-export function ServerStatusEntry() {
+/** The server's state in one line with its dot colour (Settings overview and Playback). */
+export function useServiceSummary(): { title: string; checked: string | null; color: string } {
   const { t, i18n } = useTranslation();
-  const design = useDesign();
-  const open = useOpenServerStatus();
   const query = useServiceStatus();
   const view = statusView(query);
   const tone = toneOf(view);
@@ -272,42 +271,27 @@ export function ServerStatusEntry() {
     view.kind === 'ok' || view.kind === 'problem'
       ? t('serviceStatus.checkedAt', { time: formatClock(view.status.checkedAt, i18n.language) })
       : null;
-  const subtitle = [t('serviceStatus.openDiagnostics'), checked].filter(Boolean).join(' · ');
-  const dot = design.px(12);
+  return { title, checked, color: tone?.color ?? colors.foreground.subtle };
+}
+
+/** Settings → Playback: the server status (dot + verdict) as the entry to connection & diagnostics. */
+export function ServerStatusEntry() {
+  const { t } = useTranslation();
+  const design = useDesign();
+  const open = useOpenServerStatus();
+  const summary = useServiceSummary();
   return (
-    <Focusable
+    <SettingsRow
       testID="settings-status"
-      role="button"
-      accessibilityLabel={`${t('serviceStatus.sectionTitle')}: ${title}. ${subtitle}`}
-      onPress={open}>
-      <FocusLift kind="none" radius={design.radius.md}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: design.space.md,
-            padding: design.space.md,
-            borderRadius: design.radius.md,
-            borderCurve: 'continuous',
-            backgroundColor: colors.surface.raised,
-          }}>
-          <StatusDot
-            testID="settings-status-entry-dot"
-            color={tone?.color ?? colors.foreground.subtle}
-            size={dot}
-          />
-          <View style={{ flex: 1, gap: design.space.xxs }}>
-            <Text testID="settings-status-title" variant="body">
-              {title}
-            </Text>
-            <Text variant="caption" tone="muted">
-              {subtitle}
-            </Text>
-          </View>
-          <ChevronRight size={design.layout.iconSize.sm} color={colors.foreground.muted} />
-        </View>
-      </FocusLift>
-    </Focusable>
+      leading={
+        <StatusDot testID="settings-status-entry-dot" color={summary.color} size={design.px(12)} />
+      }
+      label={t('settings.connection.title')}
+      description={[summary.title, summary.checked].filter(Boolean).join(' · ')}
+      descriptionTestID="settings-status-title"
+      descriptionLines={1}
+      onPress={open}
+    />
   );
 }
 

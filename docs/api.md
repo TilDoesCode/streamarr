@@ -793,8 +793,12 @@ block-account backup.
 // ProviderWrite (POST/PUT)
 { "name": "primary", "host": "news.example.com", "port": 563, "useSsl": true,
   "username": "user", "password": "secret", "maxConnections": 20,
-  "priority": 0, "enabled": true, "isBackupOnly": false }
+  "priority": 0, "enabled": true, "isBackupOnly": false, "retentionDays": 4000 }
 ```
+`retentionDays` is optional and accepts whole numbers from 1 to 20,000. Use
+`null` for unknown retention or to clear the value. Omitting it on update preserves
+the existing value. `ProviderResponse` also returns `retentionDays`.
+
 Reads return `ProviderResponse` with `password` masked and `hasPassword: true`. `POST
 /{id}/test` connects + `AUTHINFO` and reports `success`, `achievableConnections`
 (≤ `maxConnections`), and `requestedConnections`.
@@ -1462,7 +1466,7 @@ belong to the viewer module (§ 12) and behave like the other viewer endpoints:
 | `GET …/series/{tmdbId}` | Series details, season summaries, `watch` summary + `access` | TMDB series detail (+ up to a few season lists for the next episode); **no indexer call** |
 | `GET …/series/{tmdbId}/seasons/{n}` | TMDB episodes with per-episode `watch` | One TMDB season call; **no indexer call** |
 | `GET …/series/{tmdbId}/seasons/{n}?availability=true` | The same plus `versionCount` per episode and `availability` | One season-wide indexer fan-out, shared with the episode versions cache |
-| `GET …/works/{workId}/versions` | `{ workId, mediaType, versions: VersionDto[], checkedAt, fromCache, incomplete, cacheMiss }` | One indexer fan-out (movie) or one season fan-out (episode); **none** with `cachedOnly=true` |
+| `GET …/works/{workId}/versions` | `{ workId, mediaType, versions: VersionDto[], retentionDays, checkedAt, fromCache, incomplete, cacheMiss, stale, retryAfterSeconds }` | One indexer fan-out (movie) or one season fan-out (episode); **none** with `cachedOnly=true` |
 
 **Items and rows.** A `CatalogItem` is a card: `workId` (`tmdb-movie-603` or `tmdb-tv-1396`),
 `mediaType` (`movie` or `series`), `tmdbId`, `title`, `originalTitle`, `year`, `overview`,
@@ -1587,6 +1591,14 @@ ranking is the normal search ranking (the ranker score of the default quality pr
   screen shows it in HDR (`predictedHdr` not `sdr`). So on a 4K HDR TV a 4K HDR10 version that plays
   directly outranks the 1080p one the Standard profile prefers, while a 4K transcode keeps the profile's
   order. Without a device profile the profile's own resolution order applies.
+- **Release age and retention.** `ageDays` reports whole days since `usenetdate` or
+  `pubDate`. `ageKnown: false` distinguishes a missing date from a release posted
+  today. `beyondRetention` is true when the known age strictly exceeds the longest
+  advertised retention of all enabled providers, including backups. The versions
+  response returns that limit as `retentionDays`, or null if no provider is enabled
+  or any enabled provider has unknown retention. A flagged `VersionDto` also carries
+  the limit so it can be shown in download and playback views. Search and debug search
+  expose `ageKnown` and `beyondRetention` on their release rows.
 - **Copies.** The same release name from two indexers, or a repost, within 2 % of the size is listed
   once: the copy that is downloaded (`local: "ready"`), else the one this work last played, else the one
   being downloaded, else the healthiest; it is ranked like its best copy. A playback of a hidden copy
@@ -1604,20 +1616,24 @@ ranking is the normal search ranking (the ranker score of the default quality pr
 - `local`: `ready` or `downloading` when a pre-download of this version exists for this viewer
   (sessions resolved with client `streamarr-viewer` and the viewer id as requester).
 - Never included: NZB URLs, indexer names or ids, API keys, scores, grabs.
-- **Caching:** lists are cached per movie and per season for `Streamarr:ViewerVersionsCacheSeconds`
-  (default 600); concurrent requests share one search; `fromCache` says whether this request
-  reused it and `checkedAt` when it was searched. `?refresh=true` searches again, unless a search
-  for the list is running or the cached list is younger than 60 seconds: then that list is returned
-  (`fromCache: true`), so a looping client cannot fan out to the indexers (the indexer's own
-  60-second response cache still applies). Lists with a failed indexer are marked `incomplete` and
-  not cached; when every indexer fails the endpoint answers `503 search_temporarily_unavailable`,
-  and `429 capacity_reached` when the server-wide search capacity is in use.
+- **Caching:** lists are cached per movie and per season. `checkedAt` is the snapshot time and
+  `fromCache` indicates a reused lookup. After the freshness TTL, a regular request returns
+  the cached list with `stale: true` and starts or joins one background refresh. Requests wait
+  for a settled result once the hard cache age is reached. `?refresh=true` waits for a new
+  settled search or joins the one already running, and reuses lists inside their refresh
+  cooldown (60 seconds for complete lists, the short cache TTL for incomplete lists).
+- **Incomplete results:** after the soft deadline, a cold search can return the versions received
+  so far with `incomplete: true`. The search continues in the background. A settled search with
+  failed requests also uses `incomplete: true` and is cached briefly. When supplied,
+  `retryAfterSeconds` tells a client when to request a newer list. Pagination and result limits
+  bound the candidate set before the available versions are ranked. An all-failed settled search
+  without releases returns `503 search_temporarily_unavailable`. A saturated search gate returns
+  `429 capacity_reached`. See [viewer version settings](configuration.md#viewer-version-lists).
 - **Cache only:** `?cachedOnly=true` never searches the indexers (for screens that must not wait, such as
-  the home hero). A cached list is answered as usual (`fromCache: true`, ranked for the request); without
-  one the answer is `200` with `versions: []`, `cacheMiss: true` and `checkedAt` = now, and the spec
-  warm-up looks the title up in the background (when enabled, once per cooldown) so a later request
-  finds it. `refresh` is ignored; the age gate and the TMDB lookup still apply. `cacheMiss` is `false`
-  otherwise.
+  the home hero). A cached list within the hard age limit is ranked for the request and returned
+  with `fromCache: true`. On a miss the answer is `200` with `versions: []`, `cacheMiss: true` and
+  `checkedAt` = now. When enabled, spec warm-up looks up the title in the background once per
+  cooldown. `cachedOnly` ignores `refresh` and still applies the age gate and TMDB lookup.
 - **Bitrate fit:** `?measuredBandwidthKbps=N` (the device's own speed test result, 1 … 100 000 000; the apps send it
   only when it is at most 7 days old) adds `bandwidthFit` per version together with the server's last ok Usenet test
   (also at most 7 days old): `ok` when `estimatedBitrateKbps` × 1.3 fits the slower relevant leg, `tight` when only
@@ -1879,7 +1895,7 @@ its prediction (`predictedMethod`, engine) is what Play starts.
 viewer picked it for this playback (the player's engine menu, "Use VLC" after a failure): `vlc` plays VLC direct,
 else a transcode in the native engine, VLC transcode only without one; `native` never uses VLC. A switch without
 `preferences` keeps it; a new `engine` without `forceEngine` is a preference again. The app's stored preference
-(Settings → Device capabilities) is never forced.
+(Settings → Playback → Device capabilities) is never forced.
 `maxHeight`/`maxBitrateKbps` (and the device's bandwidth cap) below the source lead to a transcode.
 A full transcode keeps the source height up to the lowest of `preferences.maxHeight`, the device's decoder
 limit for the output codec and the server's *Max height* setting; when one of them scales it down the

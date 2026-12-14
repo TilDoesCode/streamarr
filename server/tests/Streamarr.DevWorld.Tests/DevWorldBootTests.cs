@@ -83,7 +83,7 @@ public class DevWorldBootTests(FakeWorld world) : IClassFixture<FakeWorld>
         DevWorldArtwork.Ensure(options, world.Plan.Catalog);
         Assert.Equal(0, DevWorldArtwork.Ensure(options, world.Plan.Catalog));
         int Files(string size) => Directory.GetFiles(Path.Combine(DevWorldArtwork.ArtDir(options), size)).Length;
-        Assert.Equal((2, 2, 29, 27, 27), (Files("w185"), Files("w342"), Files("w780"), Files("w300"), Files("w1280")));
+        Assert.Equal((2, 2, 35, 33, 33), (Files("w185"), Files("w342"), Files("w780"), Files("w300"), Files("w1280")));
 
         using var http = new HttpClient { BaseAddress = new Uri(options.LocalUrl) };
         using var login = await http.PostAsJsonAsync("/api/v1/viewer/auth/login", new { login = "anna", password = WorldSeeder.ViewerPassword }, ct);

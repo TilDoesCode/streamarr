@@ -21,15 +21,40 @@ import { StorageSummary } from '@/components/downloads';
 import { useDownloadsUi } from '@/screens/downloads/use-download-ui';
 import { useDesign, useFocusGap } from '@/theme';
 
+import { SettingsPage } from './settings-page';
+
 /** Concurrent downloads the settings offer (the engine allows up to six). */
 export const CONCURRENT_CHOICES = [1, 2, 3] as const;
 
-/** Settings → Downloads: only where downloads exist (not on the web or Apple TV); `offline`: in the offline shell. */
+/** Downloads settings: only where downloads exist (not on the web or Apple TV); `offline`: in the offline shell. */
 export function DownloadsSettingsSection({ offline = false }: { offline?: boolean }) {
-  return useDownloadsUi() ? <DownloadsSettings offline={offline} /> : null;
+  return useDownloadsUi() ? <DownloadsSettings offline={offline} titled /> : null;
 }
 
-function DownloadsSettings({ offline }: { offline: boolean }) {
+/** Settings → Downloads (the overview links it only where downloads exist). */
+export function DownloadsSettingsScreen() {
+  const { t } = useTranslation();
+  return (
+    <SettingsPage title={t('downloads.settings.title')} testID="settings-downloads-screen">
+      {useDownloadsUi() ? <DownloadsSettings offline={false} titled={false} /> : null}
+    </SettingsPage>
+  );
+}
+
+/** "3 titles on this device · 1.2 GB · Wi-Fi only" for the overview. */
+export function useDownloadsSummary(): string {
+  const { t } = useTranslation();
+  const format = useFormat();
+  const settings = useDownloadSettings();
+  const library = useDownloads();
+  const stored = t('downloads.settings.openHint', {
+    count: library.all.length,
+    size: format.fileSize(library.bytes),
+  });
+  return settings.wifiOnly ? `${stored} · ${t('downloads.settings.wifiOnlyShort')}` : stored;
+}
+
+function DownloadsSettings({ offline, titled }: { offline: boolean; titled: boolean }) {
   const { t } = useTranslation();
   const router = useRouter();
   const toast = useToast();
@@ -42,8 +67,9 @@ function DownloadsSettings({ offline }: { offline: boolean }) {
   const size = format.fileSize(library.bytes);
   return (
     <SettingsSection
-      title={t('downloads.settings.title')}
+      title={titled ? t('downloads.settings.title') : undefined}
       testID="settings-downloads"
+      pageTop={!titled}
       footer={
         <Dialog
           testID="settings-downloads-remove-all-dialog"
@@ -81,6 +107,7 @@ function DownloadsSettings({ offline }: { offline: boolean }) {
           icon={Download}
           label={t('downloads.settings.open')}
           description={t('downloads.settings.openHint', { count, size })}
+          hasTVPreferredFocus
           onPress={() => router.navigate('/downloads')}
         />
       )}

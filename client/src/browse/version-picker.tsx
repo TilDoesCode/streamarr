@@ -7,14 +7,13 @@ import { Platform, View } from 'react-native';
 import { toAppError } from '@/api/errors';
 import { useVersions, type Version } from '@/browse/queries';
 import { isLocalVersion, withLocalFirst } from '@/browse/local-version';
-import { VersionPanelCard } from '@/browse/version-panel';
+import { VersionCardSkeleton, VersionPanelCard } from '@/browse/version-panel';
 import { sheetSpecs } from '@/browse/version-format';
 import { VersionSpecs } from '@/browse/version-sheet';
 import { useInitialFocus } from '@/components/focus';
 import { EmptyState } from '@/components/states/empty-state';
 import { ErrorState } from '@/components/states/error-state';
 import { Sheet, useSheetRoving } from '@/components/ui/sheet';
-import { Skeleton, SkeletonText } from '@/components/ui/skeleton';
 import { versionsHref, type VersionsRequest } from '@/navigation/routes';
 import { useLocalDownload } from '@/screens/downloads/use-download-ui';
 import { useDesign } from '@/theme';
@@ -114,14 +113,17 @@ export function VersionPicker({
       open={open}
       onClose={onClose}
       wide
+      fill
       inline={inline}
       glass={glass ? { width: 760 } : false}
       title={t('versions.title')}
       subtitle={
         versions.data
-          ? versions.data.incomplete
-            ? t('versions.incomplete', { title })
-            : t('versions.subtitle', { title, count: list.length })
+          ? versions.data.stale
+            ? t('versions.stale', { title })
+            : versions.data.incomplete
+              ? t('versions.incomplete', { title })
+              : t('versions.subtitle', { title, count: list.length })
           : title
       }>
       {body}
@@ -178,20 +180,6 @@ function PanelOption({
       onPress={onPress}
       {...roving}
     />
-  );
-}
-
-function VersionCardSkeleton() {
-  const design = useDesign();
-  return (
-    <View
-      testID="versions-loading"
-      style={{ gap: design.space.sm, padding: design.space.md, marginBottom: design.space.xs }}>
-      <Skeleton width={design.px(96)} height={design.px(18)} radius={design.radius.sm} />
-      <SkeletonText width="60%" variant="heading" />
-      <SkeletonText width="85%" />
-      <SkeletonText width="40%" variant="caption" />
-    </View>
   );
 }
 

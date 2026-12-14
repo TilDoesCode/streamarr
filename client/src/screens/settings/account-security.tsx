@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { KeyRound, LogOut, Mail, MonitorSmartphone, ShieldCheck } from '@/components/icons';
+import { useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, View } from 'react-native';
@@ -31,6 +32,8 @@ import { accountKey, queryKeys } from '@/query/keys';
 import { PasswordField } from '@/screens/onboarding/form-parts';
 import { useServerInfo } from '@/screens/onboarding/use-onboarding';
 import { useDesign } from '@/theme';
+
+import { SettingsPage } from './settings-page';
 
 type DeviceSession = components['schemas']['ViewerDeviceSessionResponse'];
 type Profile = components['schemas']['ViewerProfileResponse'];
@@ -77,6 +80,27 @@ function formatLastSeen(iso: string | undefined, language: string) {
   }
 }
 
+/** Signed-in sessions of this viewer. */
+export function useSessions() {
+  const { account, client } = useMeClient();
+  return useQuery({
+    queryKey: accountKey(account.id, 'me', 'sessions'),
+    queryFn: ({ signal }) => unwrap(client.GET('/api/v1/viewer/me/sessions', { signal })),
+    // Opening Settings shows the current state, also after changes made on another device.
+    refetchOnMount: 'always',
+  });
+}
+
+/** Settings → Account → Devices. */
+export function DevicesScreen() {
+  const { t } = useTranslation();
+  return (
+    <SettingsPage title={t('settings.devices.title')} testID="settings-devices-screen">
+      <DevicesSection />
+    </SettingsPage>
+  );
+}
+
 /** Signed-in devices of this viewer: sign out one, or every other one. */
 export function DevicesSection() {
   const { t, i18n } = useTranslation();
@@ -85,12 +109,7 @@ export function DevicesSection() {
   const queryClient = useQueryClient();
   const { account, client } = useMeClient();
   const key = accountKey(account.id, 'me', 'sessions');
-  const sessions = useQuery({
-    queryKey: key,
-    queryFn: ({ signal }) => unwrap(client.GET('/api/v1/viewer/me/sessions', { signal })),
-    // Opening Settings shows the current state, also after changes made on another device.
-    refetchOnMount: 'always',
-  });
+  const sessions = useSessions();
   const revoke = useMutation({
     mutationFn: (id: string) =>
       unwrap(
@@ -135,8 +154,8 @@ export function DevicesSection() {
   });
   return (
     <SettingsSection
-      title={t('settings.devices.title')}
       testID="settings-devices"
+      pageTop
       footer={
         <Dialog
           testID="sign-out-others-dialog"
@@ -305,20 +324,22 @@ function DeviceRow({
   );
 }
 
-type Open = 'password' | 'email' | 'twoFactor' | null;
-
-/** Password, e-mail and two-factor; TV shows a hint instead (typing secrets with a remote is no fun). */
-export function SecuritySection() {
-  const { t } = useTranslation();
-  const design = useDesign();
+/** The signed-in viewer's profile (e-mail, two-step state); refetched whenever a Settings page mounts. */
+export function useMe() {
   const { account, client } = useMeClient();
-  const [open, setOpen] = useState<Open>(null);
-  const [codesShown, setCodesShown] = useState(false);
-  const me = useQuery({
+  return useQuery({
     queryKey: queryKeys.me(account.id),
     queryFn: ({ signal }) => unwrap(client.GET('/api/v1/viewer/me', { signal })),
     refetchOnMount: 'always',
   });
+}
+
+/** Password, e-mail and two-factor, each opening its own page; TV shows a hint instead (typing secrets with a remote is no fun). */
+export function SecuritySection() {
+  const { t } = useTranslation();
+  const design = useDesign();
+  const router = useRouter();
+  const me = useMe();
   if (design.isTV)
     return (
       <SettingsSection title={t('settings.security.title')} testID="settings-security">
@@ -329,10 +350,6 @@ export function SecuritySection() {
         </SettingsBlock>
       </SettingsSection>
     );
-  const toggle = (next: Exclude<Open, null>) => {
-    setCodesShown(false);
-    setOpen(open === next ? null : next);
-  };
   return (
     <SettingsSection title={t('settings.security.title')} testID="settings-security">
       {me.isPending ? (
@@ -357,61 +374,43 @@ export function SecuritySection() {
         </SettingsBlock>
       ) : (
         [
-          <Item
+          <SettingsRow
             key="password"
             icon={KeyRound}
             testID="settings-password"
             label={t('settings.security.password')}
-            status={t('settings.security.passwordStatus')}
-            action={t('settings.security.changePassword')}
-            open={open === 'password'}
-            onToggle={() => toggle('password')}>
-            <PasswordForm onDone={() => setOpen(null)} />
-          </Item>,
-          <Item
+            description={t('settings.security.passwordStatus')}
+            descriptionTestID="settings-password-status"
+            onPress={() => router.push('/settings/password')}
+          />,
+          <SettingsRow
             key="email"
             icon={Mail}
             testID="settings-email"
             label={t('settings.security.email')}
-            status={emailStatus(t, me.data)}
-            action={t(
-              me.data.email ? 'settings.security.changeEmail' : 'settings.security.addEmail'
-            )}
-            open={open === 'email'}
-            onToggle={() => toggle('email')}>
-            <EmailForm profile={me.data} onDone={() => setOpen(null)} />
-          </Item>,
-          <Item
+            description={emailStatus(t, me.data)}
+            descriptionTestID="settings-email-status"
+            onPress={() => router.push('/settings/email')}
+          />,
+          <SettingsRow
             key="twoFactor"
             icon={ShieldCheck}
             testID="settings-two-factor"
             label={t('settings.security.twoFactor')}
-            status={
-              me.data.twoFactorEnabled
-                ? t('settings.security.twoFactorOn', {
-                    count: me.data.recoveryCodesRemaining ?? 0,
-                  })
-                : t('settings.security.twoFactorOff')
-            }
-            action={t(
-              me.data.twoFactorEnabled ? 'settings.security.manage' : 'settings.security.setUp'
-            )}
-            open={open === 'twoFactor'}
-            done={codesShown}
-            onToggle={() => toggle('twoFactor')}>
-            <TwoFactorForm
-              enabled={!!me.data.twoFactorEnabled}
-              onCodesShown={setCodesShown}
-              onDone={() => {
-                setCodesShown(false);
-                setOpen(null);
-              }}
-            />
-          </Item>,
+            description={twoFactorStatus(t, me.data)}
+            descriptionTestID="settings-two-factor-status"
+            onPress={() => router.push('/settings/two-factor')}
+          />,
         ]
       )}
     </SettingsSection>
   );
+}
+
+export function twoFactorStatus(t: TFunction, profile: Profile) {
+  return profile.twoFactorEnabled
+    ? t('settings.security.twoFactorOn', { count: profile.recoveryCodesRemaining ?? 0 })
+    : t('settings.security.twoFactorOff');
 }
 
 function emailStatus(t: TFunction, profile: Profile) {
@@ -425,50 +424,95 @@ function emailStatus(t: TFunction, profile: Profile) {
     : t('settings.security.emailUnverified', { email: profile.email });
 }
 
-function Item({
-  icon: Icon,
-  label,
-  status,
-  action,
-  open,
-  done = false,
-  onToggle,
+/** One security form on its own page: the profile loads first (the e-mail form starts from it). */
+function SecurityFormPage({
+  title,
   testID,
+  intro,
   children,
 }: {
-  icon: typeof KeyRound;
-  label: string;
-  status: string;
-  action: string;
-  open: boolean;
-  /** The open form finished (recovery codes shown): the panel button closes it as "Done". */
-  done?: boolean;
-  onToggle: () => void;
+  title: string;
   testID: string;
-  children: ReactNode;
+  intro?: (profile: Profile) => string;
+  children: (profile: Profile, done: () => void) => ReactNode;
 }) {
   const { t } = useTranslation();
+  const design = useDesign();
+  const router = useRouter();
+  const me = useMe();
+  // Opened by URL (web reload, deep link) there is nothing to go back to.
+  const done = () => (router.canGoBack() ? router.back() : router.replace('/settings/account'));
   return (
-    <SettingsRow
-      testID={testID}
-      icon={Icon}
-      label={label}
-      description={status}
-      descriptionTestID={`${testID}-status`}
-      trailing={
-        <SettingsButtonRow>
-          <Button
-            testID={`${testID}-toggle`}
-            variant={open ? 'ghost' : 'secondary'}
-            size="sm"
-            aria-expanded={open}
-            label={open ? t(done ? 'common.done' : 'common.cancel') : action}
-            onPress={onToggle}
-          />
-        </SettingsButtonRow>
-      }>
-      {open ? children : null}
-    </SettingsRow>
+    <SettingsPage
+      title={title}
+      intro={me.data && intro ? intro(me.data) : undefined}
+      testID={testID}>
+      <SettingsSection testID={`${testID}-form`} pageTop>
+        {me.data ? (
+          <View style={{ padding: design.space.md, gap: design.space.md }}>
+            {children(me.data, done)}
+          </View>
+        ) : me.error ? (
+          <SettingsBlock>
+            <FormMessage
+              tone="danger"
+              {...accountErrorText(t, me.error)}
+              actions={
+                <Button
+                  variant="secondary"
+                  label={t('common.retry')}
+                  hasTVPreferredFocus
+                  onPress={() => void me.refetch()}
+                />
+              }
+            />
+          </SettingsBlock>
+        ) : (
+          <SettingsBlock>
+            <SkeletonText width="50%" />
+            <SkeletonText width="40%" />
+          </SettingsBlock>
+        )}
+      </SettingsSection>
+    </SettingsPage>
+  );
+}
+
+export function PasswordScreen() {
+  const { t } = useTranslation();
+  return (
+    <SecurityFormPage
+      title={t('settings.security.changePassword')}
+      intro={() => t('settings.security.passwordStatus')}
+      testID="settings-password-screen">
+      {(_profile, done) => <PasswordForm onDone={done} />}
+    </SecurityFormPage>
+  );
+}
+
+export function EmailScreen() {
+  const { t } = useTranslation();
+  return (
+    <SecurityFormPage
+      title={t('settings.security.email')}
+      intro={(profile) => t('settings.security.emailIntro', { state: emailStatus(t, profile) })}
+      testID="settings-email-screen">
+      {(profile, done) => <EmailForm profile={profile} onDone={done} />}
+    </SecurityFormPage>
+  );
+}
+
+export function TwoFactorScreen() {
+  const { t } = useTranslation();
+  return (
+    <SecurityFormPage
+      title={t('settings.security.twoFactor')}
+      intro={(profile) =>
+        t('settings.security.twoFactorIntro', { state: twoFactorStatus(t, profile) })
+      }
+      testID="settings-two-factor-screen">
+      {(profile, done) => <TwoFactorForm enabled={!!profile.twoFactorEnabled} onDone={done} />}
+    </SecurityFormPage>
   );
 }
 
@@ -668,12 +712,10 @@ type TwoFactorStep =
 
 function TwoFactorForm({
   enabled,
-  onCodesShown,
   onDone,
 }: {
   enabled: boolean;
-  onCodesShown: (shown: boolean) => void;
-  /** Closes the panel: after the recovery codes were saved and after turning two-step off. */
+  /** Leaves the page: after the recovery codes were saved and after turning two-step off. */
   onDone: () => void;
 }) {
   const { t } = useTranslation();
@@ -683,11 +725,7 @@ function TwoFactorForm({
   const { account, client } = useMeClient();
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [step, setStepState] = useState<TwoFactorStep>({ kind: 'idle' });
-  const setStep = (next: TwoFactorStep) => {
-    setStepState(next);
-    onCodesShown(next.kind === 'codes');
-  };
+  const [step, setStep] = useState<TwoFactorStep>({ kind: 'idle' });
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.me(account.id) });
   const body = { body: { currentPassword: password } };
   const setup = useMutation({
@@ -742,10 +780,7 @@ function TwoFactorForm({
           <Button
             testID="settings-recovery-done"
             label={t('settings.security.recoverySaved')}
-            onPress={() => {
-              setStep({ kind: 'idle' });
-              onDone();
-            }}
+            onPress={onDone}
           />
         </SettingsButtonRow>
       </View>

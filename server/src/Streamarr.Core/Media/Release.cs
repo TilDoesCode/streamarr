@@ -48,6 +48,11 @@ public sealed record Release
     public string? ReleaseGroup { get; init; }
 
     public int AgeDays { get; init; }
+    public DateTimeOffset? PostedAt { get; init; }
+
+    public int? GetAgeDays(DateTimeOffset now) => PostedAt is { } posted
+        ? Math.Max(0, (int)(now - posted).TotalDays)
+        : AgeDays > 0 ? AgeDays : null;
     public int Grabs { get; init; }
 
     /// <summary>Integer score from the ranking profile; sorted descending per work.</summary>

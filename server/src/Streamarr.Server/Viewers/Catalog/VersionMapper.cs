@@ -13,9 +13,13 @@ public static class VersionMapper
         ReleaseHealth health,
         string? local,
         int? estimatedKbps,
-        PlaybackPrediction? prediction)
+        PlaybackPrediction? prediction,
+        DateTimeOffset? now = null,
+        int? retentionDays = null)
     {
         var hdrFormats = parsed.HdrFormats.Select(HdrCode).OfType<string>().ToList();
+        var ageDays = release.GetAgeDays(now ?? DateTimeOffset.UtcNow);
+        var beyondRetention = ageDays > retentionDays;
         return new VersionDto
         {
             ReleaseId = release.ReleaseId,
@@ -43,7 +47,10 @@ public static class VersionMapper
             SeasonPack = IsSeasonPack(parsed),
             SizeBytes = release.SizeBytes,
             EstimatedBitrateKbps = estimatedKbps,
-            AgeDays = Math.Max(0, release.AgeDays),
+            AgeDays = ageDays ?? 0,
+            AgeKnown = ageDays.HasValue,
+            BeyondRetention = beyondRetention,
+            RetentionDays = beyondRetention ? retentionDays : null,
             Health = health.ToString().ToLowerInvariant(),
             Local = local,
             PredictedMethod = prediction?.Method,

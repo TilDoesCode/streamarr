@@ -342,18 +342,38 @@ it('searches and pushes a result inside the Search tab', async () => {
   expect(screen.getByTestId('search-result-0')).toBeOnTheScreen();
 });
 
-it('settings switch the profile, change the language and sign out', async () => {
+it('settings: overview, then a category page per topic (profile, language, version, sign out)', async () => {
   const user = userEvent.setup();
   const anna = await signIn();
   const router = renderRouter(routes, { initialUrl: '/settings' });
   await router;
   expect(await screen.findByTestId('settings-account-name')).toHaveTextContent('Anna');
-  expect(await screen.findByText('1.2.3')).toBeOnTheScreen();
+  // The overview lists the categories only: no language chips, no sign-out, no version table.
+  expect(screen.queryByTestId('settings-language-de')).toBeNull();
+  expect(screen.queryByTestId('settings-sign-out')).toBeNull();
+  await waitFor(() =>
+    expect(screen.getByTestId('settings-category-about-summary')).toHaveTextContent(
+      /^App .+ · Server 1\.2\.3$/
+    )
+  );
 
-  await user.press(screen.getByTestId('settings-language-de'));
+  await user.press(screen.getByTestId('settings-category-app'));
+  await waitFor(() => expect(router.getPathname()).toBe('/settings/app'));
+  await user.press(await screen.findByTestId('settings-language-de'));
   await waitFor(() => expect(screen.getByTestId('nav-home')).toHaveAccessibleName('Start'));
   expect(readLanguagePreference()).toBe('de');
   await user.press(screen.getByTestId('settings-language-system'));
+  await act(async () => {
+    navigate.back();
+  });
+  expect(router.getPathname()).toBe('/settings');
+
+  await user.press(screen.getByTestId('settings-category-about'));
+  await waitFor(() => expect(router.getPathname()).toBe('/settings/about'));
+  expect(await screen.findByText('1.2.3')).toBeOnTheScreen();
+  await act(async () => {
+    navigate.back();
+  });
 
   await user.press(screen.getByTestId('settings-switch-profile'));
   await waitFor(() => expect(router.getPathname()).toBe('/profiles'));
@@ -362,12 +382,14 @@ it('settings switch the profile, change the language and sign out', async () => 
   });
   expect(router.getPathname()).toBe('/settings');
 
-  await user.press(screen.getByTestId('settings-sign-out'));
+  await user.press(screen.getByTestId('settings-category-account'));
+  await waitFor(() => expect(router.getPathname()).toBe('/settings/account'));
+  await user.press(await screen.findByTestId('settings-sign-out'));
   expect(screen.getByTestId('sign-out-dialog')).toBeOnTheScreen();
   await user.press(screen.getAllByRole('button', { name: /sign out|abmelden/i }).at(-1)!);
   await waitFor(() => expect(router.getPathname()).toBe('/profiles'));
   expect(store.get(anna.id)).toMatchObject({ signedIn: false });
-});
+}, 60000);
 
 describe('TV back chain', () => {
   it('closes the rail, then navigates, then confirms the exit', () => {

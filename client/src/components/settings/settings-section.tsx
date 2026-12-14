@@ -6,7 +6,8 @@ import { Text } from '@/components/ui/text';
 import { colors, useDesign, useFocusGap } from '@/theme';
 
 export type SettingsSectionProps = {
-  title: string;
+  /** Overline above the card; a page's only card can go without. */
+  title?: string;
   /** Muted line under the title. */
   description?: string;
   /** Below the card: dialogs and footnotes. */
@@ -35,16 +36,20 @@ export function SettingsSection({
   return (
     <FocusSection testID={testID} pageTop={pageTop}>
       <View style={{ gap: plain ? design.space.lg : design.space.md }}>
-        <View style={{ gap: design.space.xxs }}>
-          <Text variant="overline" tone="subtle">
-            {title}
-          </Text>
-          {description ? (
-            <Text variant="callout" tone="muted">
-              {description}
-            </Text>
-          ) : null}
-        </View>
+        {title || description ? (
+          <View style={{ gap: design.space.xxs }}>
+            {title ? (
+              <Text variant="overline" tone="subtle">
+                {title}
+              </Text>
+            ) : null}
+            {description ? (
+              <Text variant="callout" tone="muted">
+                {description}
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
         {plain ? (
           children
         ) : (

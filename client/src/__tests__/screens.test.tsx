@@ -1071,10 +1071,13 @@ describe('Series Bühne', () => {
     await user.press(screen.getByTestId('episode-card-4'));
     await waitFor(() => expect(heading()).toHaveTextContent('S1 Episode 4'), WAIT);
     expect(await screen.findByTestId('series-no-versions', {}, WAIT)).toBeOnTheScreen();
-    // Not aired: a note instead of Play and no chip row.
+    // Not aired: a note instead of Play, and a note in the chip block's place (the block keeps its height).
     await user.press(screen.getByTestId('episode-card-5'));
     await waitFor(() => expect(screen.getByTestId('series-not-aired')).toBeOnTheScreen(), WAIT);
     expect(screen.queryByTestId('play-chips')).toBeNull();
+    expect(screen.getByTestId('series-not-aired-note')).toHaveTextContent(
+      'Versions appear here once the episode has aired.'
+    );
   });
 
   it('resets the selection to the first unwatched episode when the season changes', async () => {
@@ -1172,12 +1175,27 @@ describe('Series Bühne', () => {
     await waitFor(() => expect(heading()).toHaveTextContent('S2 Episode 2'), WAIT);
   });
 
-  it('shortens the overview to two lines under a two-line episode title', async () => {
+  it('keeps every copy slot the same size when the episode changes (no text-layout feedback)', async () => {
+    const user = userEvent.setup();
     await open('/series/7');
     await waitFor(() => expect(heading()).toHaveTextContent('S1 Episode 2'), WAIT);
+    const sizes = () =>
+      ['stage-heading-slot', 'stage-facts', 'stage-overview-slot'].map((id) => {
+        const style = StyleSheet.flatten(screen.getByTestId(id).props.style);
+        return [style.height, style.minHeight];
+      });
+    const first = sizes();
     expect(screen.getByTestId('stage-overview')).toHaveProp('numberOfLines', 3);
     await act(async () => fireEvent(heading(), 'textLayout', { nativeEvent: { lines: [{}, {}] } }));
-    expect(screen.getByTestId('stage-overview')).toHaveProp('numberOfLines', 2);
+    expect(screen.getByTestId('stage-overview')).toHaveProp('numberOfLines', 3);
+    for (const card of ['episode-card-4', 'episode-card-5', 'episode-card-1']) {
+      await user.press(screen.getByTestId(card));
+      await waitFor(
+        () => expect(heading()).toHaveTextContent(`S1 Episode ${card.slice(-1)}`),
+        WAIT
+      );
+      expect(sizes()).toEqual(first);
+    }
   });
 
   it('opens the season route as the Bühne with that season preselected', async () => {
@@ -1232,24 +1250,35 @@ describe('Version picker', () => {
     expect(mockMovieMounts.count).toBe(mounts + 1);
   });
 
+  it('asks for versions before the movie detail responds', async () => {
+    const versions = jest.fn(() =>
+      json(200, { workId: movie.workId, versions: [version(1, true, 'direct')] })
+    );
+    handlers['/api/v1/viewer/catalog/movies/123'] = never;
+    handlers[`/api/v1/viewer/catalog/works/${movie.workId}/versions`] = versions;
+    await open('/movie/123');
+    await waitFor(() => expect(versions).toHaveBeenCalled(), WAIT);
+    expect(screen.queryByTestId('movie-play')).toBeNull();
+  });
+
   it('shows a skeleton while versions load', async () => {
     handlers['/api/v1/viewer/catalog/works/tmdb-movie-123/versions'] = never;
     await open('/versions/tmdb-movie-123?title=Sintel');
     expect((await screen.findAllByTestId('versions-loading', {}, WAIT)).length).toBeGreaterThan(0);
   });
 
-  it('keeps the main button and adds Versions only once the versions arrived (TV focus)', async () => {
+  it('keeps the Versions control and main-button focus while versions load', async () => {
     let answer: (response: Response) => void = () => undefined;
     const pending = new Promise<Response>((resolve) => (answer = resolve));
     handlers['/api/v1/viewer/catalog/works/tmdb-movie-123/versions'] = () =>
       pending.then((response) => response.clone());
     await open('/movie/123');
     const main = await screen.findByTestId('movie-play', {}, WAIT);
-    expect(screen.queryByTestId('movie-versions')).toBeNull();
+    const versions = screen.getByTestId('movie-versions');
     await act(async () => answer(json(200, { workId: 'tmdb-movie-123', versions: [] })));
     const none = await screen.findByTestId('movie-no-versions', {}, WAIT);
     expect(none).toBe(main);
-    expect(screen.queryByTestId('movie-versions')).toBeNull();
+    expect(screen.getByTestId('movie-versions')).toBe(versions);
   });
 
   it('shows an error with retry', async () => {
@@ -1376,6 +1405,26 @@ describe('Version sheet', () => {
     const error = await screen.findByTestId('versions-error', {}, WAIT);
     await user.press(within(error).getByRole('button'));
     expect(await screen.findByTestId('versions-empty', {}, WAIT)).toBeOnTheScreen();
+  });
+
+  it('keeps a partial list visible and only rechecks it once', async () => {
+    let calls = 0;
+    let finish: (value: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => (finish = resolve));
+    const reply = (versions: ReturnType<typeof version>[]) =>
+      json(200, { workId: movie.workId, versions, incomplete: true, retryAfterSeconds: 1 });
+    handlers[`/api/v1/viewer/catalog/works/${movie.workId}/versions`] = () => {
+      calls++;
+      return calls === 1 ? reply([version(1, true, 'direct')]) : pending.then((r) => r.clone());
+    };
+    await open('/versions/tmdb-movie-123?title=Sintel');
+    expect(await screen.findByTestId('version-1', {}, WAIT)).toBeOnTheScreen();
+    await waitFor(() => expect(calls).toBe(2), WAIT);
+    expect(screen.getByTestId('version-1')).toBeOnTheScreen();
+    await act(async () => finish(reply([version(1, true, 'direct'), version(2, false, 'remux')])));
+    expect(await screen.findByTestId('version-2', {}, WAIT)).toBeOnTheScreen();
+    await sleep(1150);
+    expect(calls).toBe(2);
   });
 
   it('labels the entry "Details" for a single version', async () => {
@@ -1542,12 +1591,20 @@ describe('Settings account', () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it('shows loading states for devices and security', async () => {
+  it('shows loading states for security and the device count on the Account page', async () => {
     handlers['/api/v1/viewer/me/sessions'] = never;
     handlers['/api/v1/viewer/me'] = never;
-    await open('/settings');
+    await open('/settings/account');
+    expect(await screen.findByTestId('settings-security-loading')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings-devices-count')).toHaveTextContent(
+      'See where you are signed in'
+    );
+  });
+
+  it('shows the loading state of the device list', async () => {
+    handlers['/api/v1/viewer/me/sessions'] = never;
+    await open('/settings/devices');
     expect(await screen.findByTestId('settings-devices-loading')).toBeOnTheScreen();
-    expect(screen.getByTestId('settings-security-loading')).toBeOnTheScreen();
   });
 
   it('lists devices with this device marked and signs out another one', async () => {
@@ -1559,7 +1616,7 @@ describe('Settings account', () => {
       list = sessions.filter((s) => s.id !== 's2');
       return new Response(null, { status: 204 });
     };
-    await open('/settings');
+    await open('/settings/devices');
     expect(await screen.findByTestId('settings-device-current')).toBeOnTheScreen();
     expect(screen.getByText('Chrome (Web)')).toBeOnTheScreen();
     await userEvent.setup().press(screen.getByTestId('settings-device-sign-out-s2'));
@@ -1570,7 +1627,7 @@ describe('Settings account', () => {
   it('shows the device list error with retry', async () => {
     let fail = true;
     handlers['/api/v1/viewer/me/sessions'] = () => (fail ? failure() : json(200, sessions));
-    await open('/settings');
+    await open('/settings/devices');
     expect(await screen.findByTestId('settings-devices-error')).toBeOnTheScreen();
     fail = false;
     await userEvent
@@ -1592,9 +1649,8 @@ describe('Settings account', () => {
       options: { passwordLogin: true, passwordMinLength: 12 } as AuthOptions,
       insecure: false,
     });
-    await open('/settings');
+    const { router } = await open('/settings/password');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-password-toggle'));
     expect(
       await screen.findByText('At least 12 characters, not your username.', {}, WAIT)
     ).toBeOnTheScreen();
@@ -1608,6 +1664,8 @@ describe('Settings account', () => {
     wrong = false;
     await user.press(screen.getByTestId('settings-password-submit'));
     expect(await screen.findByText(/Password changed/, {}, WAIT)).toBeOnTheScreen();
+    // Done leaves the page (opened by URL, the overview sits below it).
+    await waitFor(() => expect(router.getPathname()).toBe('/settings'), WAIT);
   });
 
   it('requests an e-mail code and verifies it', async () => {
@@ -1621,10 +1679,9 @@ describe('Settings account', () => {
       verified = true;
       return json(200, { ...profile, email: 'new@example.test' });
     };
-    await open('/settings');
+    await open('/settings/email');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-email-toggle'));
-    await user.type(screen.getByTestId('settings-email-address'), 'new@example.test');
+    await user.type(await screen.findByTestId('settings-email-address'), 'new@example.test');
     await user.type(screen.getByTestId('settings-email-password'), 'streamarr');
     await user.press(screen.getByTestId('settings-email-submit'));
     expect(await screen.findByTestId('settings-email-sent', {}, WAIT)).toBeOnTheScreen();
@@ -1650,10 +1707,9 @@ describe('Settings account', () => {
       });
     handlers['/api/v1/viewer/me/two-factor/enable'] = () =>
       json(200, { recoveryCodes: ['aaaa-bbbb', 'cccc-dddd'] });
-    await open('/settings');
+    const { router } = await open('/settings/two-factor');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-two-factor-toggle'));
-    await user.type(screen.getByTestId('settings-two-factor-password'), 'streamarr');
+    await user.type(await screen.findByTestId('settings-two-factor-password'), 'streamarr');
     await user.press(screen.getByTestId('settings-two-factor-start'));
     expect(await screen.findByTestId('settings-two-factor-qr', {}, WAIT)).toBeOnTheScreen();
     expect(screen.getByTestId('settings-two-factor-secret')).toHaveTextContent(
@@ -1662,10 +1718,9 @@ describe('Settings account', () => {
     await user.type(screen.getByTestId('settings-two-factor-code'), '123456');
     await user.press(screen.getByTestId('settings-two-factor-enable'));
     expect(await screen.findByText('aaaa-bbbb', {}, WAIT)).toBeOnTheScreen();
-    expect(screen.getByTestId('settings-two-factor-toggle')).toHaveTextContent('Done');
     await user.press(screen.getByTestId('settings-recovery-done'));
-    // Saved: the panel closes instead of falling back to the password step.
-    expect(screen.getByTestId('settings-two-factor-toggle')).toHaveTextContent('Set up');
+    // Saved: the page closes instead of falling back to the password step.
+    await waitFor(() => expect(router.getPathname()).toBe('/settings'), WAIT);
     expect(screen.queryByText('aaaa-bbbb')).toBeNull();
     expect(screen.queryByTestId('settings-two-factor-password')).toBeNull();
   });
@@ -1678,11 +1733,11 @@ describe('Settings account', () => {
       wrong
         ? json(400, { error: { code: 'invalid_credentials', message: 'x' } })
         : new Response(null, { status: 204 });
-    await open('/settings');
+    await open('/settings/account');
     expect(await screen.findByText('On · 7 recovery codes left')).toBeOnTheScreen();
     const user = userEvent.setup();
-    await user.press(screen.getByTestId('settings-two-factor-toggle'));
-    expect(screen.getByTestId('settings-two-factor-regenerate')).toBeOnTheScreen();
+    await user.press(screen.getByTestId('settings-two-factor'));
+    expect(await screen.findByTestId('settings-two-factor-regenerate')).toBeOnTheScreen();
     await user.type(screen.getByTestId('settings-two-factor-password'), 'nope');
     await user.press(screen.getByTestId('settings-two-factor-disable'));
     expect(
@@ -1702,7 +1757,11 @@ describe('Settings account', () => {
     handlers['/api/v1/viewer/me/sessions'] = () => json(200, list);
     handlers['/api/v1/viewer/me'] = () => json(200, me);
     const { router } = await open('/settings');
-    expect(await screen.findByText('Chrome (Web)')).toBeOnTheScreen();
+    const summary = await screen.findByTestId('settings-category-account-summary');
+    await waitFor(
+      () => expect(summary).toHaveTextContent('Two-step verification off · 2 devices'),
+      WAIT
+    );
     const user = userEvent.setup();
     await user.press(screen.getByTestId('nav-movies'));
     await waitFor(() => expect(router.getPathname()).toBe('/movies'));
@@ -1710,8 +1769,13 @@ describe('Settings account', () => {
     me = { ...profile, twoFactorEnabled: true, recoveryCodesRemaining: 10 };
     await user.press(screen.getByTestId('nav-settings'));
     await waitFor(() => expect(router.getPathname()).toBe('/settings'));
-    expect(await screen.findByText('iPad', {}, WAIT)).toBeOnTheScreen();
-    expect(await screen.findByText(/10 recovery codes/, {}, WAIT)).toBeOnTheScreen();
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('settings-category-account-summary')).toHaveTextContent(
+          'Two-step verification on · 3 devices'
+        ),
+      WAIT
+    );
   });
 
   it('signs out every other device with one request and refreshes the list', async () => {
@@ -1726,7 +1790,7 @@ describe('Settings account', () => {
       list = list.filter((s) => s.current);
       return json(200, { signedOut: 2 });
     };
-    await open('/settings');
+    await open('/settings/devices');
     const button = await screen.findByTestId('settings-devices-sign-out-others');
     expect(screen.getByText(/E-mail code \+ two-step code/)).toBeOnTheScreen();
     const user = userEvent.setup();
@@ -1757,10 +1821,9 @@ describe('Settings account', () => {
       bodies.push(body);
       return json(200, { ...profile, displayName: body.displayName, avatarKey: body.avatarKey });
     };
-    await open('/settings');
+    const { router } = await open('/settings/profile');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-edit-profile'));
-    const name = screen.getByTestId('settings-profile-name');
+    const name = await screen.findByTestId('settings-profile-name');
     await user.clear(name);
     await user.type(name, 'Anna B.');
     await user.press(screen.getByTestId('settings-profile-avatar-coral'));
@@ -1768,6 +1831,7 @@ describe('Settings account', () => {
     await user.press(screen.getByTestId('settings-profile-save'));
     expect(await screen.findByText('Profile saved', {}, WAIT)).toBeOnTheScreen();
     expect(bodies).toEqual([{ displayName: 'Anna B.', avatarKey: 'coral' }]);
+    await waitFor(() => expect(router.getPathname()).toBe('/settings'), WAIT);
     expect(screen.queryByTestId('settings-profile-editor')).toBeNull();
     expect(screen.getByTestId('settings-account-name')).toHaveTextContent('Anna B.');
     expect(store.active()).toMatchObject({ displayName: 'Anna B.', avatarKey: 'coral', color: 5 });
@@ -1778,17 +1842,16 @@ describe('Settings account', () => {
       request.method === 'PATCH'
         ? json(400, { error: { code: 'invalid_display_name', message: 'x' } })
         : json(200, profile);
-    await open('/settings');
+    await open('/settings/profile');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-edit-profile'));
-    await user.press(screen.getByTestId('settings-profile-save'));
+    await user.press(await screen.findByTestId('settings-profile-save'));
     expect(
       await screen.findByText('Names can have up to 64 printable characters.', {}, WAIT)
     ).toBeOnTheScreen();
     expect(screen.getByTestId('settings-profile-editor')).toBeOnTheScreen();
     await user.press(screen.getByTestId('settings-profile-cancel'));
+    expect(await screen.findByTestId('settings-switch-profile')).toBeOnTheScreen();
     expect(screen.queryByTestId('settings-profile-editor')).toBeNull();
-    expect(screen.getByTestId('settings-sign-out')).toBeOnTheScreen();
   });
 
   it('counts down the e-mail code cooldown in Settings', async () => {
@@ -1799,10 +1862,9 @@ describe('Settings account', () => {
         }),
         { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '2' } }
       );
-    await open('/settings');
+    await open('/settings/email');
     const user = userEvent.setup();
-    await user.press(await screen.findByTestId('settings-email-toggle'));
-    await user.type(screen.getByTestId('settings-email-address'), 'new@example.test');
+    await user.type(await screen.findByTestId('settings-email-address'), 'new@example.test');
     await user.type(screen.getByTestId('settings-email-password'), 'streamarr');
     await user.press(screen.getByTestId('settings-email-submit'));
     expect(

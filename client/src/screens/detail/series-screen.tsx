@@ -15,6 +15,7 @@ import {
   type NextEpisode,
 } from '@/browse/queries';
 import { seasonName } from '@/browse/season-name';
+import { useTitlePreview } from '@/browse/title-open';
 import {
   ResumeProgress,
   resumeSeconds,
@@ -26,7 +27,8 @@ import { specNote, versionSpec } from '@/browse/version-format';
 import { entryIndex } from '@/browse/version-panel';
 import { useOpenVersions, VersionPicker } from '@/browse/version-picker';
 import { VersionSummary } from '@/browse/version-summary';
-import { GlassChip } from '@/components/glass';
+import { episodeWorkId } from '@/lib/work-id';
+import { GlassButton, GlassChip } from '@/components/glass';
 import { END_OF_ROW, FocusGuide, FocusSection } from '@/components/focus';
 import { ErrorState } from '@/components/states/error-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -50,6 +52,7 @@ import { gutterPadding, useDesign } from '@/theme';
 
 import { DetailError, routeNumber } from './detail-parts';
 import { PhoneDetail, watchedAction } from './phone-detail';
+import { phoneStatusMinHeight } from './stage-slots';
 import { SeriesStage } from './series-stage';
 
 /** Series: the Bühne on large screens, the phone detail with the season's episode list on phones. */
@@ -66,6 +69,7 @@ function SeriesPhone() {
   const params = useLocalSearchParams<{ id: string; season?: string; episode?: string }>();
   const tmdbId = routeNumber(params.id);
   const series = useSeriesDetail(tmdbId);
+  const seeded = useTitlePreview('series', tmdbId);
   const [picked, setPicked] = useState<number | undefined>(routeNumber(params.season));
   const [versionsOpen, setVersionsOpen] = useState(false);
   // TV: Back from the player lands on the version card that started it.
@@ -81,7 +85,7 @@ function SeriesPhone() {
     next?.seasonNumber ??
     seasons.find((season) => season.seasonNumber > 0)?.seasonNumber ??
     seasons[0]?.seasonNumber;
-  const season = useSeasonWithVersions(data ? tmdbId : undefined, seasonNumber);
+  const season = useSeasonWithVersions(tmdbId, seasonNumber);
   // Opened on an episode (?season=&episode=, e.g. from Continue Watching): that episode is the hero's target.
   const deepEpisode = routeNumber(params.episode);
   const deepActive = deepEpisode !== undefined && seasonNumber === routeNumber(params.season);
@@ -110,13 +114,22 @@ function SeriesPhone() {
   const again =
     !next && allPlayed && tmdbId !== undefined
       ? {
-          workId: `tmdb-tv-${tmdbId}-s${String(firstSeason).padStart(2, '0')}e01`,
+          workId: episodeWorkId(tmdbId, firstSeason, 1),
           seasonNumber: firstSeason,
           episodeNumber: 1,
         }
       : null;
   const playTarget = deepPending ? null : (chosen ?? next ?? again);
-  const phoneList = useVersions(playTarget?.workId).data?.versions ?? [];
+  const versionsWorkId = deepPending
+    ? episodeWorkId(tmdbId, seasonNumber, deepEpisode)
+    : playTarget?.workId;
+  const reportedCount = chosenEpisode?.versionCount;
+  const unavailable =
+    reportedCount === 0 ||
+    (reportedCount == null &&
+      ((!!versionsWorkId && versionsWorkId === seeded?.unavailableEpisodeWorkId) ||
+        (versionsWorkId === next?.workId && next?.available === false)));
+  const phoneList = useVersions(versionsWorkId, !unavailable).data?.versions ?? [];
   const download = useWorkDownloadUi(playTarget?.workId);
   const openDownload = useOpenDownload();
   const seasonDownloads = useSeriesDownloadCounts(data?.workId);
@@ -161,6 +174,7 @@ function SeriesPhone() {
         ? { positionTicks: 0, durationTicks: 0, played: true }
         : null;
   const chosenResumes = !!chosen && resumeSeconds(chosen.watch) > 0;
+  const statusMinHeight = phoneStatusMinHeight(design.type, design.space.xs);
   const shownSeason = seasons.find((item) => item.seasonNumber === seasonNumber);
   const seasonRequest =
     shownSeason?.workId && (shownSeason.seasonNumber ?? 0) > 0
@@ -208,54 +222,66 @@ function SeriesPhone() {
       overview={data?.overview}
       loading={!data}
       status={
-        deepPending ? null : chosen ? (
-          <View testID="series-chosen" style={{ gap: design.space.xs }}>
-            <Text variant="callout" tone="default" numberOfLines={1}>
-              {[
-                t('media.episodeCode', {
-                  season: chosen.seasonNumber,
-                  episode: chosen.episodeNumber,
-                }),
-                chosen.title,
-              ]
-                .filter(Boolean)
-                .join(META_SEPARATOR)}
-            </Text>
-            <ResumeProgress testID="series-chosen-progress" watch={chosen.watch} />
-            <DownloadStatusCard workId={chosen.workId} compact />
-          </View>
-        ) : next ? (
-          <View testID="series-next" style={{ gap: design.space.xs }}>
-            <Text variant="callout" tone="default" numberOfLines={1}>
-              {t('detail.upNextLine', {
-                code: t('media.episodeCode', {
-                  season: next.seasonNumber,
-                  episode: next.episodeNumber,
-                }),
-                title: next.title ?? '',
-              })}
-            </Text>
-            <ResumeProgress testID="series-next-progress" watch={nextWatch} />
-            <DownloadStatusCard workId={next.workId} compact />
-            {next.available === false ? (
-              <Text testID="series-next-unavailable" variant="caption" tone="warning">
-                {t('media.notAvailableYet')}
+        <View testID="series-status" style={{ minHeight: statusMinHeight }}>
+          {deepPending ? null : chosen ? (
+            <View testID="series-chosen" style={{ gap: design.space.xs }}>
+              <Text variant="callout" tone="default" numberOfLines={1}>
+                {[
+                  t('media.episodeCode', {
+                    season: chosen.seasonNumber,
+                    episode: chosen.episodeNumber,
+                  }),
+                  chosen.title,
+                ]
+                  .filter(Boolean)
+                  .join(META_SEPARATOR)}
               </Text>
-            ) : null}
-          </View>
-        ) : total ? (
-          <Text testID="series-all-watched" variant="callout" tone="muted">
-            {t('detail.allWatched')}
-          </Text>
-        ) : null
+              <ResumeProgress testID="series-chosen-progress" watch={chosen.watch} />
+              <DownloadStatusCard workId={chosen.workId} compact />
+            </View>
+          ) : next ? (
+            <View testID="series-next" style={{ gap: design.space.xs }}>
+              <Text variant="callout" tone="default" numberOfLines={1}>
+                {t('detail.upNextLine', {
+                  code: t('media.episodeCode', {
+                    season: next.seasonNumber,
+                    episode: next.episodeNumber,
+                  }),
+                  title: next.title ?? '',
+                })}
+              </Text>
+              <ResumeProgress testID="series-next-progress" watch={nextWatch} />
+              <DownloadStatusCard workId={next.workId} compact />
+              {next.available === false ? (
+                <Text testID="series-next-unavailable" variant="caption" tone="warning">
+                  {t('media.notAvailableYet')}
+                </Text>
+              ) : null}
+            </View>
+          ) : total ? (
+            <Text testID="series-all-watched" variant="callout" tone="muted">
+              {t('detail.allWatched')}
+            </Text>
+          ) : null}
+        </View>
       }
       play={
-        data ? (
+        // Opened on an episode: a stand-in of Play's height until its season answers.
+        deepPending ? (
+          <GlassButton
+            testID="series-play-pending"
+            busy
+            disabled
+            label={t('common.loading')}
+            style={{ alignSelf: 'stretch' }}
+          />
+        ) : data ? (
           <TitleActions
             compact
             tint={data.tint}
             testIDPrefix="series"
             workId={playTarget?.workId ?? null}
+            unavailable={unavailable}
             title={nextTitle}
             watch={nextWatch}
             playLabel={nextPlayLabel}
@@ -263,13 +289,15 @@ function SeriesPhone() {
         ) : null
       }
       version={
-        playTarget?.workId ? (
+        deepPending || playTarget?.workId ? (
           <VersionSummary
-            workId={playTarget.workId}
+            workId={playTarget?.workId}
+            unavailable={unavailable}
             watch={nextWatch}
             local={download.local}
             kind="episode"
             onOpen={() =>
+              playTarget?.workId &&
               openVersions(
                 {
                   workId: playTarget.workId,

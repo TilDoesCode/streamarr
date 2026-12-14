@@ -29,6 +29,7 @@ import { colors, fonts, useDesign } from '@/theme';
 import type { AboutRequest } from '@/navigation/routes';
 
 import { useAboutSheet } from './about-sheet';
+import { phoneFactsMinHeight } from './stage-slots';
 
 export type PhoneAction = {
   testID: string;
@@ -211,6 +212,7 @@ export function PhoneDetail({
                   alignItems: 'center',
                   flexWrap: 'wrap',
                   gap: design.space.sm,
+                  minHeight: phoneFactsMinHeight(design.type, design.px),
                 }}>
                 {facts.length ? (
                   <Text variant="callout" tone="muted" numberOfLines={1}>
@@ -233,10 +235,19 @@ export function PhoneDetail({
                 ) : null}
                 <SpecLabels spec={spec} max={3} />
               </View>
-              {specNote ? (
-                <Text testID="detail-spec-note" variant="caption" tone="muted" numberOfLines={2}>
-                  {specNote}
-                </Text>
+              {/* With a version card the note's line is kept: it appears once the versions arrive. */}
+              {specNote || version ? (
+                <View style={{ minHeight: version ? design.type.caption.lineHeight : undefined }}>
+                  {specNote ? (
+                    <Text
+                      testID="detail-spec-note"
+                      variant="caption"
+                      tone="muted"
+                      numberOfLines={2}>
+                      {specNote}
+                    </Text>
+                  ) : null}
+                </View>
               ) : null}
               {status}
               <FocusGuide remember style={{ gap: design.space.sm, marginTop: design.space.xs }}>

@@ -247,6 +247,11 @@ public sealed class StreamarrOptions
 
     /// <summary>How long the viewer catalog reuses a ranked version list before searching the indexers again (0 = never).</summary>
     public int ViewerVersionsCacheSeconds { get; set; } = 600;
+    public int ViewerVersionsIncompleteCacheSeconds { get; set; } = 90;
+    public int ViewerVersionsMaxAgeSeconds { get; set; } = 3600;
+    public int ViewerVersionsMaxIndexerPages { get; set; } = 8;
+    public int ViewerVersionsMaxResultsPerIndexer { get; set; } = 800;
+    public int ViewerVersionsSoftDeadlineSeconds { get; set; } = 3;
 
     /// <summary>A ready viewer playback counts as an active stream (for max concurrent streams) this long after its last progress report.</summary>
     public int ViewerPlaybackHeartbeatSeconds { get; set; } = 60;
@@ -468,6 +473,7 @@ public sealed class UsenetProviderOptions
     public string Password { get; set; } = string.Empty;
     public int MaxConnections { get; set; } = 10;
     public int Priority { get; set; }
+    public int? RetentionDays { get; set; }
     public UsenetProviderType Type { get; set; } = UsenetProviderType.Pooled;
 
     /// <summary>Tunnel the provider is routed through; null = direct. The server attaches the live route at pool build time.</summary>

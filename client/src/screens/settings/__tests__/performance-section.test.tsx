@@ -3,7 +3,7 @@ import { Text } from 'react-native';
 
 import { deviceSettings } from '@/lib/storage';
 import { useLiteMode, writePerformancePreference } from '@/performance';
-import { PerformanceRow } from '@/screens/settings/settings-screen';
+import { PerformanceRow } from '@/screens/settings/app-screen';
 import { renderWithProviders } from '@/../jest/render';
 
 function LiteReader() {

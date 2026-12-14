@@ -11,6 +11,13 @@ import {
   videoCodecLabel,
 } from '@/lib/media-labels';
 
+export function retentionDescription(version: Version, t: TFunction): string | undefined {
+  if (!version.beyondRetention) return undefined;
+  return version.retentionDays != null
+    ? t('versions.retention.description', { days: version.retentionDays })
+    : t('versions.retention.label');
+}
+
 export type PredictedMethod = 'direct' | 'remux' | 'transcode' | 'vlc' | 'unknown';
 
 export function predictedMethod(version: Version): PredictedMethod | undefined {
