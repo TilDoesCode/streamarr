@@ -1,6 +1,6 @@
 # PLAYERUX — failure card fits the screen; player hides the system chrome
 
-Status: in-progress
+Status: done
 
 Branch `fix/player-error-chrome` (worktree `streamarr-worktrees/player-chrome`). Ports: Dev World 39380, Expo web 39381,
 Metro 8087. Own simulator `sa-playerux-sim`.
@@ -67,3 +67,67 @@ Metro 8087. Own simulator `sa-playerux-sim`.
   is a full-screen window on top; screens' status bar forwarding (`UIViewController+RNScreens` → last child
   conforming to `RNSViewControllerDelegate`) cannot reach through the launcher's wrapper. Hiding the Tools button did
   not change it. → verifying with a Release simulator build (no dev launcher).
+- **Release build verified** (simulator Release config, no dev launcher): iPad portrait player — status bar gone,
+  home indicator auto-hidden after idle, both back after closing the player
+  (`ios-ipad-portrait-player-release-no-chrome.png`, `ios-ipad-detail-after-close-status-bar-back.png`). The dev
+  client keeps the status bar because `EXDevLauncher` presents the RN app in its own wrapper view controller
+  (`ios-ipad-player-devclient-status-bar.png`); nothing to fix in the app.
+
+## Summary
+
+- **A — failure card** (`src/screens/player/failure-card.tsx`, helpers `failure-details.ts`): the card is capped to the
+  safe window (`failureCardFrame`), its cause scrolls inside, the actions are pinned below (or in a side column on
+  short wide windows), the reason is a one-line summary clamped to 2–3 lines (`technicalSummary` drops the AVPlayer
+  error log), Details shows the start steps, every recovery step and the full engine text (selectable; one focus stop
+  per line on TV via `detailLines`), "What was tried" shows the newest 3 (tight: 2) with "+N more under Details".
+  The engine's raw `detail` now reaches the card (`FailedState.detail`). Gallery entry "Player failure card" shows the
+  worst case.
+- **B — system chrome**: `ImmersiveSystemBars` (`src/player/system-chrome.tsx`) in the player and the player lab.
+  iOS root cause: UIScene life cycle makes the app-wide status bar API a no-op → view-controller-based status bar
+  appearance (`app.config.ts` infoPlist) + react-native-screens `statusBarHidden` via `navigation.setOptions`; play
+  route + lab `autoHideHomeIndicator`. Android: expo-status-bar `hidden` + expo-navigation-bar `<NavigationBar hidden />`
+  (swipe reveals transiently). Bars return in PiP, in the background and on unmount; TV and web untouched. Root
+  `<StatusBar style="light" />` now Android/web only.
+- **Found on the way**: the landscape player measured the portrait root's safe area (top 62 in landscape) → the play
+  route has its own `SafeAreaProvider`.
+
+## Native rebuild
+
+Yes, for both: Android gets the new `expo-navigation-bar` module; iOS gets `UIViewControllerBasedStatusBarAppearance`
+in Info.plist (fingerprint changes → new IPA/APK, no OTA for these parts). JS-only parts (card, safe area) would work
+OTA but the runtime changes anyway. No release, no version bump done.
+
+## Files
+
+client: `app.config.ts`, `package.json`/`package-lock.json` (expo-navigation-bar ~57.0.3), `src/app/_layout.tsx`,
+`src/app/(app)/_layout.tsx`, `src/app/(app)/play/[playbackId].tsx`, `src/components/icons.ts` (ChevronUp),
+`src/components/states/{empty-state,error-state}.tsx` (`ActionRow`, `ErrorActions`), `src/player/{controller,
+controller-types}.ts`, `src/player/system-chrome.tsx`, `src/screens/player/{failure-card.tsx,failure-details.ts,
+play-screen.tsx,player-status.tsx,start-stepper.tsx}`, `src/screens/dev-player/player-view.tsx`,
+`src/screens/gallery/{gallery-data.ts,gallery-failure.tsx,gallery-feedback.tsx}`, locales (en/de + player.en/de),
+`jest/player/hint-catalogue.ts`; tests `src/screens/player/__tests__/{failure-details.test.ts,
+play-screen-cards.test.tsx,…}`, `src/player/__tests__/system-chrome.test.tsx`.
+
+## Verification
+
+- `npm run typecheck` ✓, `npm run lint` ✓.
+- `npx jest --maxWorkers=4`: 314/316 suites, 3298/3300 tests. The 2 failures are `src/player/__tests__/progress-sync.test.ts`
+  and `src/connectivity/__tests__/progress-sync.test.tsx`: fixtures dated 2026-11-01 are older than the 30-day queue
+  limit today (2026-12-14) — pre-existing, unrelated, untouched. Under load (~57) some timer suites flake in parallel
+  runs and pass alone.
+- New tests: helpers (20), extreme card (long multiline native error, 8 steps; phone landscape 667×375, phone
+  portrait, tablet, TV 1920×1080; Details; TV focus stops), system bars (immersive table, iOS option, Android bars, TV).
+- Screenshots `docs/client/screenshots/PLAYERUX/`: web (Expo web, headless Chromium via CDP) phone portrait, 667×375,
+  tablet 1180×820, desktop 1920×1080 — collapsed + details; iOS iPhone 17 (iOS 27) landscape player without chrome,
+  failure card + details in the real player, portrait card (gallery); iPad release build without chrome, status bar
+  back after close; iPad dev-client limitation; iPhone home reference. Dark-only app (no light theme exists).
+
+## Open issues / follow-ups
+
+- Android not run on a device: no own AVD/APK build (machine load ~57, one native build already ~40 min). Logic is
+  unit-tested; expo-navigation-bar uses `WindowInsetsControllerCompat` with `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`.
+  Check on a phone emulator after the next APK build: bars hidden in the player, swipe reveals them briefly, back on close.
+- TV layout checked in jest (focus stops, initial focus) and on web 1920×1080; not on an Android TV / Apple TV device.
+- iOS gallery `Modal` does not relayout on rotation (gallery only).
+- Dev client: the manifest request computes the fingerprint per request (12–25 s under load) and the dev launcher times
+  out; a local `runtimeVersion` override (not committed) was needed. Argent 0.38.0 is available (installed 0.32.0).
