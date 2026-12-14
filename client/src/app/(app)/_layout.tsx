@@ -60,13 +60,15 @@ export default function AppLayout() {
           options={{
             presentation: APPLE_TV ? 'card' : 'fullScreenModal',
             animation: 'fade',
+            // iOS: the home indicator fades after a few seconds without touches (the status bar: ImmersiveSystemBars).
+            autoHideHomeIndicator: true,
             contentStyle: { backgroundColor: colors.video },
           }}
         />
         <Stack.Screen name="versions/[workId]" options={SHEET_OPTIONS} />
         <Stack.Screen name="download/[workId]" options={DOWNLOAD_SHEET_OPTIONS} />
         <Stack.Screen name="about/[kind]/[id]" options={SHEET_OPTIONS} />
-        <Stack.Screen name="dev/player" />
+        <Stack.Screen name="dev/player" options={{ autoHideHomeIndicator: true }} />
         <Stack.Screen name="dev/downloads" />
         <Stack.Screen name="offline" options={{ animation: 'fade', gestureEnabled: false }} />
       </Stack>

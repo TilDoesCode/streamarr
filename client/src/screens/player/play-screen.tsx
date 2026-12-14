@@ -34,6 +34,7 @@ import { endOverlay } from '@/player/end-state';
 import { nativeCandidates, vlcAvailable } from '@/player/engines';
 import { streamyboxEnabled } from '@/player/streamybox';
 import { exitPlayerFullscreen } from '@/player/fullscreen';
+import { ImmersiveSystemBars } from '@/player/system-chrome';
 import { createPlayer } from '@/player/caps-fallback';
 import {
   clearPlaybackRunning,
@@ -445,6 +446,7 @@ export function PlayScreen() {
       <View
         testID={`play-screen-${params.playbackId}`}
         style={{ flex: 1, backgroundColor: colors.video }}>
+        <ImmersiveSystemBars pip={pip} />
         {controller && playing ? (
           <PlayerOverlay
             controller={controller}
