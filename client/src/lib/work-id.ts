@@ -17,3 +17,16 @@ export function parseWorkId(workId: string | null | undefined): WorkRef | undefi
   if (match[4] === undefined) return { kind: 'season', tmdbId, season };
   return { kind: 'episode', tmdbId, season, episode: Number(match[4]) };
 }
+
+export function movieWorkId(tmdbId: number | undefined) {
+  return tmdbId === undefined ? undefined : `tmdb-movie-${tmdbId}`;
+}
+
+export function episodeWorkId(
+  tmdbId: number | undefined,
+  season: number | undefined,
+  episode: number | null | undefined
+) {
+  if (tmdbId === undefined || season === undefined || episode == null) return undefined;
+  return `tmdb-tv-${tmdbId}-s${String(season).padStart(2, '0')}e${String(episode).padStart(2, '0')}`;
+}

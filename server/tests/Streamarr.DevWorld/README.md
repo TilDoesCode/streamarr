@@ -64,6 +64,10 @@ here. Usenet down: `PUT /api/v1/config/providers/devworld-nntp` with `"username"
 login; `"user"` restores it); search degraded: add an indexer whose host ends in `.down.invalid`. A viewer
 `GET /api/v1/viewer/diagnostics?refresh=true` checks at once.
 
+The mock provider advertises 1,000 days of retention. For a mix of ages and warning
+states, open the versions of Tears of Steel. Its DVD release is 3,000 days old and
+carries the **Beyond retention** chip.
+
 Usenet speed test (`POST /api/v1/viewer/diagnostics/usenet-speed`, the app's "Streaming-Strecke"): the mock provider
 lists one ~768 KiB test article (`devworld-speedtest@streamarr.invalid`) in its groups, so the test finds it like on a
 real provider. `POST /devworld/usenet-speed` with `{"mbps": 24}` limits that article to a 24 Mbit/s line shared by all

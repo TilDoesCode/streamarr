@@ -7,7 +7,13 @@ import { toAppError } from '@/api/errors';
 import { playTarget } from '@/browse/play-target';
 import { useVersions } from '@/browse/queries';
 import { resumeSeconds, type PlayWatchState } from '@/browse/title-actions';
-import { predictedMethod, versionFormats, versionHeadline } from '@/browse/version-format';
+import {
+  predictedMethod,
+  retentionDescription,
+  versionFormats,
+  versionHeadline,
+} from '@/browse/version-format';
+import { VersionRetentionPill } from '@/browse/version-panel';
 import { Focusable, FocusLift, useFocusState } from '@/components/focus';
 import { Glass } from '@/components/glass';
 import { methodTone, SPEC_TONES } from '@/components/spec';
@@ -28,9 +34,11 @@ export function VersionSummary({
   kind,
   onOpen,
   local,
+  unavailable = false,
 }: {
   workId: string | null | undefined;
   watch?: PlayWatchState;
+  unavailable?: boolean;
   /** Names the subject of the empty state (a series plays one episode, not "this title"). */
   kind?: 'movie' | 'episode';
   onOpen: () => void;
@@ -39,7 +47,7 @@ export function VersionSummary({
 }) {
   const { t } = useTranslation();
   const design = useDesign();
-  const versions = useVersions(workId);
+  const versions = useVersions(workId, !unavailable);
   const list = versions.data?.versions ?? [];
   // The version Play/Resume starts (same rule as the large screens' chip row).
   const target = playTarget(list, watch, resumeSeconds(watch) ? 'resume' : 'play');
@@ -53,7 +61,7 @@ export function VersionSummary({
     : undefined;
 
   let body;
-  if (versions.data === undefined && versions.error && !onDevice) {
+  if (!unavailable && versions.data === undefined && versions.error && !onDevice) {
     const error = toAppError(versions.error);
     body = (
       <FormMessage
@@ -70,7 +78,7 @@ export function VersionSummary({
         }
       />
     );
-  } else if (versions.data === undefined && !onDevice) {
+  } else if (!unavailable && versions.data === undefined && !onDevice) {
     // Same surface and rows as the card: the slot keeps its height when the versions arrive.
     body = (
       <View testID="versions-summary-loading" aria-busy>
@@ -106,7 +114,12 @@ export function VersionSummary({
       <Focusable
         testID="versions-summary"
         role="button"
-        accessibilityLabel={t('versions.openAll', { count: list.length })}
+        accessibilityLabel={[
+          t('versions.openAll', { count: list.length }),
+          retentionDescription(version, t),
+        ]
+          .filter(Boolean)
+          .join('. ')}
         onPress={onOpen}>
         <FocusLift kind="none" radius={RADIUS}>
           <SummarySurface>
@@ -136,11 +149,25 @@ export function VersionSummary({
                   />
                 ) : null}
               </View>
-              <Text
-                numberOfLines={1}
-                style={{ fontFamily: fonts.displayBold, fontSize: 19, lineHeight: rows.headline }}>
-                {versionHeadline(version) || version.name}
-              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: design.space.sm,
+                  height: rows.headline,
+                }}>
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flex: 1,
+                    fontFamily: fonts.displayBold,
+                    fontSize: 19,
+                    lineHeight: rows.headline,
+                  }}>
+                  {versionHeadline(version) || version.name}
+                </Text>
+                <VersionRetentionPill version={version} />
+              </View>
               <View
                 style={{
                   flexDirection: 'row',

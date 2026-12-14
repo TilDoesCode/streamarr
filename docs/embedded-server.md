@@ -473,7 +473,7 @@ Android TV has no recents list to swipe from; the equivalent `stopWithTask="fals
 merged manifest (`aapt2 dump xmltree`: `stopWithTask=false`, `foregroundServiceType=0x40000000`,
 `extractNativeLibs=true`, permission `protectionLevel=0x12` = signature|privileged).
 
-**Dev screen** (`/dev/server`, Settings → Developer → *Server on this device (lab)*): start/stop,
+**Dev screen** (`/dev/server`, Settings → About → Developer → *Server on this device (lab)*): start/stop,
 autostart, credentials, reset, addresses and the live log (the screenshot in the report shows
 it right after a cold boot, with the `BOOT_COMPLETED` autostart in the log).
 

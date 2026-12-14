@@ -319,13 +319,22 @@ public sealed record CatalogVersionsResponse
     /// <summary>Ranked best first; only versions the server would play (rejected and known-dead ones are left out).</summary>
     public required IReadOnlyList<VersionDto> Versions { get; init; }
 
+    /// <summary>Longest advertised retention across enabled providers; null when unknown.</summary>
+    public int? RetentionDays { get; init; }
+
     public required DateTimeOffset CheckedAt { get; init; }
 
     /// <summary>True when this list was not searched for this request (see <c>?refresh=true</c>).</summary>
     public bool FromCache { get; init; }
 
-    /// <summary>True when at least one indexer failed; such lists are not cached.</summary>
+    /// <summary>True while the indexer search is running or when one or more requests failed.</summary>
     public bool Incomplete { get; init; }
+
+    /// <summary>True when the list is past its freshness TTL but within its maximum cache age.</summary>
+    public bool Stale { get; init; }
+
+    /// <summary>Suggested delay before fetching versions again for a stale or incomplete list.</summary>
+    public int? RetryAfterSeconds { get; init; }
 
     /// <summary>True when <c>cachedOnly=true</c> found no cached list: <c>versions</c> is empty and a background lookup is queued.</summary>
     public bool CacheMiss { get; init; }
@@ -403,8 +412,17 @@ public sealed record VersionDto
     /// <summary>Size ÷ TMDB runtime (per episode for season packs); null when the runtime is unknown.</summary>
     public int? EstimatedBitrateKbps { get; init; }
 
-    /// <summary>Days since the release was posted.</summary>
+    /// <summary>Whole days since the release was posted; zero when the age is unknown.</summary>
     public int AgeDays { get; init; }
+
+    /// <summary>Whether the age is known, including releases posted today.</summary>
+    public bool AgeKnown { get; init; }
+
+    /// <summary>Whether the known age exceeds the longest advertised retention of all enabled providers.</summary>
+    public bool BeyondRetention { get; init; }
+
+    /// <summary>The retention in days that the version exceeds; null without a warning.</summary>
+    public int? RetentionDays { get; init; }
 
     /// <summary><c>unknown</c> (not checked yet), <c>ready</c> or <c>degraded</c> (last resolve found missing articles).</summary>
     public required string Health { get; init; }

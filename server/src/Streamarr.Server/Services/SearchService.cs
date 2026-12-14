@@ -41,6 +41,8 @@ public sealed record SearchQuery
     public TmdbMatch? ResolvedTarget { get; init; }
 }
 
+public sealed record ViewerSearchWindow(int MaxPages, int MaxResults, TimeSpan PreviewAfter);
+
 /// <summary>
 /// Wires the full search pipeline (BRIEF §6.2 / §7): resolve free-text intent through
 /// TMDB → canonical indexer fan-out → parse + identity-check → rank + reject → aggregate
@@ -56,7 +58,9 @@ public sealed class SearchService(
     IProfileProvider profiles,
     IReleaseStore releaseStore)
 {
-    public async Task<SearchAggregation> SearchAsync(SearchQuery query, CancellationToken cancellationToken)
+    public async Task<SearchAggregation> SearchAsync(
+        SearchQuery query, CancellationToken cancellationToken,
+        ViewerSearchWindow? window = null, Action<SearchAggregation>? publish = null)
     {
         ArgumentNullException.ThrowIfNull(query);
 
@@ -96,35 +100,47 @@ public sealed class SearchService(
             ? BuildCanonicalNewznabQuery(semanticCandidates[0], context)
             : BuildNewznabQuery(query, context);
 
-        var indexerResult = await indexerSearch.SearchAsync(newznabQuery, cancellationToken);
         // A draft profile (live preview) overrides the stored/default selection.
         var effectiveMediaType = context.RequestedType ??
             (semanticCandidates.Count == 1 ? semanticCandidates[0].MediaType : null);
         var profile = query.DraftProfile ?? profiles.Get(query.ProfileId, effectiveMediaType);
 
-        var aggregation = await aggregator.AggregateAsync(
-            indexerResult.Releases,
-            indexerResult.Outcomes,
-            context,
-            profile,
-            cancellationToken);
+        var indexerResult = window is null
+            ? await indexerSearch.SearchAsync(newznabQuery, cancellationToken)
+            : await indexerSearch.SearchViewerAsync(newznabQuery, window.MaxPages, window.MaxResults, window.PreviewAfter,
+                async snapshot =>
+                {
+                    if (publish is not null)
+                        publish(await AggregateAsync(snapshot));
+                }, cancellationToken);
+        return await AggregateAsync(indexerResult);
 
-        if (semanticCandidates.Count > 0)
-            aggregation = ApplySemanticCandidates(
-                aggregation,
-                semanticCandidates,
-                query.PreserveDiagnosticBuckets);
-
-        // Register every release (incl. rejected — a fallback may still pick one) so a
-        // later /resolve can look it up. The store carries the NZB URL that never leaves
-        // the server.
-        releaseStore.RegisterRange(aggregation.Releases.Select(evaluated => new RegisteredRelease
+        async Task<SearchAggregation> AggregateAsync(IndexerSearchResult result)
         {
-            WorkId = evaluated.WorkId,
-            Release = evaluated.Release,
-        }));
+            var aggregation = await aggregator.AggregateAsync(
+                result.Releases,
+                result.Outcomes,
+                context,
+                profile,
+                cancellationToken);
 
-        return aggregation;
+            if (semanticCandidates.Count > 0)
+                aggregation = ApplySemanticCandidates(
+                    aggregation,
+                    semanticCandidates,
+                    query.PreserveDiagnosticBuckets);
+
+            // Register every release (incl. rejected — a fallback may still pick one) so a
+            // later /resolve can look it up. The store carries the NZB URL that never leaves
+            // the server.
+            releaseStore.RegisterRange(aggregation.Releases.Select(evaluated => new RegisteredRelease
+            {
+                WorkId = evaluated.WorkId,
+                Release = evaluated.Release,
+            }));
+
+            return aggregation;
+        }
     }
 
     private async Task<IReadOnlyList<TmdbMatch>> ResolveSemanticCandidatesAsync(

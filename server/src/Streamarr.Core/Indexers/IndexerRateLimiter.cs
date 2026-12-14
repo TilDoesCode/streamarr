@@ -2,54 +2,94 @@ using System.Collections.Concurrent;
 
 namespace Streamarr.Core.Indexers;
 
-/// <summary>Spaces out requests to a single indexer to honour its rate limit.</summary>
 public interface IIndexerRateLimiter
 {
-    /// <summary>
-    /// Completes once it is this indexer's turn to make a request — immediately if
-    /// enough time has elapsed since the previous one, otherwise after the residual
-    /// interval. Requests to the same indexer are serialized; different indexers
-    /// never block each other.
-    /// </summary>
-    Task WaitAsync(string indexerId, CancellationToken cancellationToken);
+    Task<IDisposable> AcquireAsync(string indexerId, int concurrency, CancellationToken cancellationToken);
+    void BackOff(string indexerId, TimeSpan? retryAfter);
 }
 
-/// <summary>
-/// Per-indexer minimum-interval rate limiter (BRIEF §6.1: "respect per-indexer rate
-/// limits"). Uses an injected <see cref="TimeProvider"/> so both the clock and the
-/// wait are testable. A non-positive interval disables limiting entirely.
-/// </summary>
-public sealed class IndexerRateLimiter(TimeSpan minInterval, TimeProvider? timeProvider = null) : IIndexerRateLimiter
+/// <summary>Shares a token bucket and a request limit across searches of each indexer.</summary>
+public sealed class IndexerRateLimiter(
+    TimeSpan interval, TimeProvider? timeProvider = null, int burst = 1, TimeSpan? sequentialCooldown = null) : IIndexerRateLimiter
 {
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, Gate> _gates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TimeSpan _burstWindow = Math.Max(0, burst - 1) * interval;
 
     public async Task WaitAsync(string indexerId, CancellationToken cancellationToken)
     {
-        if (minInterval <= TimeSpan.Zero)
-            return;
+        using var request = await AcquireAsync(indexerId, int.MaxValue, cancellationToken);
+    }
 
-        var gate = _gates.GetOrAdd(indexerId, _ => new Gate());
-
-        await gate.Mutex.WaitAsync(cancellationToken);
-        try
+    public async Task<IDisposable> AcquireAsync(string indexerId, int concurrency, CancellationToken cancellationToken)
+    {
+        var gate = _gates.GetOrAdd(indexerId, static _ => new Gate());
+        while (true)
         {
-            var now = _time.GetUtcNow();
-            var earliest = gate.LastRequestUtc + minInterval;
-            if (earliest > now)
-                await Task.Delay(earliest - now, _time, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            Task? slot = null;
+            TimeSpan delay = default;
+            lock (gate)
+            {
+                var now = _time.GetUtcNow();
+                var sequential = now < gate.SequentialUntil;
+                if (gate.Active >= (sequential ? 1 : concurrency))
+                    slot = gate.Released.Task;
+                else
+                {
+                    var earliest = gate.NextToken > gate.BlockedUntil ? gate.NextToken : gate.BlockedUntil;
+                    if (earliest <= now)
+                    {
+                        var floor = sequential ? now : now - _burstWindow;
+                        gate.NextToken = (earliest > floor ? earliest : floor) + interval;
+                        gate.Active++;
+                        return new Admission(gate);
+                    }
+                    delay = earliest - now;
+                }
+            }
 
-            gate.LastRequestUtc = _time.GetUtcNow();
+            if (slot is not null)
+                await slot.WaitAsync(cancellationToken);
+            else
+                await Task.Delay(delay, _time, cancellationToken);
         }
-        finally
+    }
+
+    public void BackOff(string indexerId, TimeSpan? retryAfter)
+    {
+        var gate = _gates.GetOrAdd(indexerId, static _ => new Gate());
+        lock (gate)
         {
-            gate.Mutex.Release();
+            var until = _time.GetUtcNow() + (retryAfter ?? (interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1)));
+            if (until > gate.BlockedUntil)
+                gate.BlockedUntil = until;
+            gate.NextToken = gate.BlockedUntil;
+            gate.SequentialUntil = gate.BlockedUntil + (sequentialCooldown ?? TimeSpan.FromSeconds(30));
         }
     }
 
     private sealed class Gate
     {
-        public readonly SemaphoreSlim Mutex = new(1, 1);
-        public DateTimeOffset LastRequestUtc = DateTimeOffset.MinValue;
+        public int Active { get; set; }
+        public DateTimeOffset NextToken { get; set; }
+        public DateTimeOffset BlockedUntil { get; set; }
+        public DateTimeOffset SequentialUntil { get; set; }
+        public TaskCompletionSource Released { get; set; } = NewSignal();
+
+        public static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class Admission(Gate gate) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                gate.Active--;
+                gate.Released.TrySetResult();
+                gate.Released = Gate.NewSignal();
+            }
+        }
     }
 }

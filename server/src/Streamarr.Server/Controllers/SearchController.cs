@@ -23,7 +23,9 @@ namespace Streamarr.Server.Controllers;
 public class SearchController(
     SearchService searchService,
     SearchConcurrencyGate searchGate,
-    GeneralConfigService generalConfig) : ControllerBase
+    GeneralConfigService generalConfig,
+    ProviderConfigService providers,
+    TimeProvider time) : ControllerBase
 {
     [HttpGet("search")]
     [ProducesResponseType(typeof(SearchResponse), StatusCodes.Status200OK)]
@@ -68,13 +70,15 @@ public class SearchController(
             var config = await generalConfig.GetAsync(admission.CancellationToken);
             var addStreamarrBadge = config.AddStreamarrBadge;
             var addReleaseScoreToName = config.AddReleaseScoreToName;
+            var retentionDays = await providers.EffectiveRetentionDaysAsync(admission.CancellationToken);
+            var now = time.GetUtcNow();
             return Ok(new SearchResponse
             {
                 // Public discovery is an availability promise: expose only works with at least
                 // one release accepted by the selected quality profile, and never offer rejected
                 // versions for playback. /debug/search retains the complete assessment.
                 Results = aggregation.Works
-                    .Select(work => ToSearchWorkDto(work, addStreamarrBadge, addReleaseScoreToName))
+                    .Select(work => ToSearchWorkDto(work, addStreamarrBadge, addReleaseScoreToName, now, retentionDays))
                     .Where(work => work is not null)
                     .Cast<WorkDto>()
                     .ToArray(),
@@ -128,7 +132,8 @@ public class SearchController(
             var aggregation = await searchService.SearchAsync(query, admission.CancellationToken);
             if (AllIndexersUnavailable(aggregation.Outcomes))
                 return SearchDependenciesUnavailable();
-            return Ok(ToDebugResponse(aggregation));
+            var retentionDays = await providers.EffectiveRetentionDaysAsync(admission.CancellationToken);
+            return Ok(ToDebugResponse(aggregation, time.GetUtcNow(), retentionDays));
         }
         catch (OperationCanceledException) when (
             admission.DeadlineExceeded
@@ -163,14 +168,14 @@ public class SearchController(
     }
 
     internal static bool AllIndexersUnavailable(IReadOnlyList<IndexerOutcome> outcomes)
-        => outcomes.Count > 0 && outcomes.All(outcome => !outcome.Succeeded);
+        => outcomes.Count > 0 && outcomes.All(outcome => !outcome.Succeeded && outcome.ItemCount == 0);
 
     // ---- /search mapping -----------------------------------------------------------
 
     private static WorkDto? ToSearchWorkDto(
         Work work,
         bool addStreamarrBadge,
-        bool addReleaseScoreToName)
+        bool addReleaseScoreToName, DateTimeOffset now, int? retentionDays)
     {
         // Public discovery is semantic: unidentified parser buckets belong only in the
         // admin debug response. This prevents raw substring hits from appearing as fake
@@ -180,14 +185,14 @@ public class SearchController(
         var accepted = work.Releases.Where(release => !release.Rejected).ToArray();
         return accepted.Length == 0
             ? null
-            : ToWorkDto(work, accepted, addStreamarrBadge, addReleaseScoreToName);
+            : ToWorkDto(work, accepted, addStreamarrBadge, addReleaseScoreToName, now, retentionDays);
     }
 
     private static WorkDto ToWorkDto(
         Work work,
         IReadOnlyList<Release> releases,
         bool addStreamarrBadge,
-        bool addReleaseScoreToName) => new()
+        bool addReleaseScoreToName, DateTimeOffset now, int? retentionDays) => new()
     {
         WorkId = work.WorkId,
         MediaType = MediaTypeSlug(work.MediaType),
@@ -211,49 +216,19 @@ public class SearchController(
         AddStreamarrBadge = addStreamarrBadge,
         Season = work.Season,
         Episode = work.Episode,
-        Releases = releases.Select(release => ToReleaseDto(release, addReleaseScoreToName)).ToArray(),
-    };
-
-    internal static ReleaseDto ToReleaseDto(Release release, bool addScoreToName) => new()
-    {
-        ReleaseId = release.ReleaseId,
-        Title = release.Title,
-        Indexer = release.Indexer,
-        SizeBytes = release.SizeBytes,
-        Quality = ToQualityDto(release.Quality),
-        Languages = release.Languages,
-        ReleaseGroup = release.ReleaseGroup,
-        AgeDays = release.AgeDays,
-        Grabs = release.Grabs,
-        Score = release.Score,
-        AddScoreToName = addScoreToName,
-        Rejected = release.Rejected,
-        RejectionReasons = release.RejectionReasons,
-        Health = release.Health.ToString().ToLowerInvariant(),
-    };
-
-    private static QualityDto ToQualityDto(QualityInfo quality) => new()
-    {
-        Resolution = quality.Resolution,
-        Source = quality.Source,
-        Codec = quality.Codec,
-        Hdr = quality.Hdr,
-        Audio = quality.Audio,
-        Edition = quality.Edition,
-        Proper = quality.Proper,
-        Repack = quality.Repack,
+        Releases = releases.Select(release => ReleaseDto.From(release, addReleaseScoreToName, now, retentionDays)).ToArray(),
     };
 
     // ---- /debug/search mapping -----------------------------------------------------
 
-    private static DebugSearchResponse ToDebugResponse(SearchAggregation aggregation)
+    private static DebugSearchResponse ToDebugResponse(SearchAggregation aggregation, DateTimeOffset now, int? retentionDays)
     {
         var byWork = aggregation.Releases
             .GroupBy(r => r.WorkId)
             .ToDictionary(g => g.Key, g => g.ToArray());
 
         var results = aggregation.Works
-            .Select(work => ToDebugWorkDto(work, byWork.GetValueOrDefault(work.WorkId, [])))
+            .Select(work => ToDebugWorkDto(work, byWork.GetValueOrDefault(work.WorkId, []), now, retentionDays))
             .ToArray();
 
         return new DebugSearchResponse
@@ -263,7 +238,7 @@ public class SearchController(
         };
     }
 
-    private static DebugWorkDto ToDebugWorkDto(Work work, IReadOnlyList<EvaluatedRelease> releases) => new()
+    private static DebugWorkDto ToDebugWorkDto(Work work, IReadOnlyList<EvaluatedRelease> releases, DateTimeOffset now, int? retentionDays) => new()
     {
         WorkId = work.WorkId,
         MediaType = MediaTypeSlug(work.MediaType),
@@ -275,7 +250,7 @@ public class SearchController(
         Season = work.Season,
         Episode = work.Episode,
         // Present debug releases in the same ranked order the work exposes them.
-        Releases = OrderByWork(work, releases).Select(ToDebugReleaseDto).ToArray(),
+        Releases = OrderByWork(work, releases).Select(r => ToDebugReleaseDto(r, now, retentionDays)).ToArray(),
     };
 
     private static IEnumerable<EvaluatedRelease> OrderByWork(Work work, IReadOnlyList<EvaluatedRelease> releases)
@@ -286,16 +261,19 @@ public class SearchController(
         return releases.OrderBy(e => order.GetValueOrDefault(e.Release.ReleaseId, int.MaxValue));
     }
 
-    private static DebugReleaseDto ToDebugReleaseDto(EvaluatedRelease evaluated)
+    private static DebugReleaseDto ToDebugReleaseDto(EvaluatedRelease evaluated, DateTimeOffset now, int? retentionDays)
     {
         var release = evaluated.Release;
+        var ageDays = release.GetAgeDays(now);
         return new DebugReleaseDto
         {
             ReleaseId = release.ReleaseId,
             Title = release.Title,
             Indexer = release.Indexer,
             SizeBytes = release.SizeBytes,
-            AgeDays = release.AgeDays,
+            AgeDays = ageDays ?? 0,
+            AgeKnown = ageDays.HasValue,
+            BeyondRetention = ageDays > retentionDays,
             Grabs = release.Grabs,
             Score = evaluated.Assessment.Score.Total,
             Rejected = evaluated.Assessment.Rejected,

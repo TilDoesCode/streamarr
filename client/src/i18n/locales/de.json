@@ -137,16 +137,19 @@
         "rose": "Rosé",
         "slate": "Schiefer"
       },
-      "nameBlank": "Der Name darf nicht nur aus Leerzeichen bestehen. Lass das Feld leer, um {username} zu verwenden."
+      "nameBlank": "Der Name darf nicht nur aus Leerzeichen bestehen. Lass das Feld leer, um {username} zu verwenden.",
+      "title": "Profil",
+      "summary": "Angezeigt als {name}"
     },
     "about": {
       "title": "Info",
-      "appVersion": "App-Version",
       "device": "Gerät",
       "server": "Server",
       "address": "Adresse",
       "serverVersion": "Server-Version",
-      "unavailable": "Nicht verfügbar"
+      "unavailable": "Nicht verfügbar",
+      "app": "App und Gerät",
+      "name": "Name"
     },
     "developer": {
       "title": "Entwickler",
@@ -175,7 +178,10 @@
       "signedOutOthers": "{count, plural, =0 {Keine anderen Geräte waren angemeldet} one {Ein Gerät abgemeldet} other {# Geräte abgemeldet}}",
       "signOutOthersTitle": "{count, plural, one {Das andere Gerät abmelden?} other {Alle # anderen Geräte abmelden?}}",
       "signOutOthersMessage": "Dort musst du dich wieder anmelden, um weiterzuschauen. Dieses Gerät bleibt angemeldet.",
-      "signOutOthersConfirm": "Abmelden"
+      "signOutOthersConfirm": "Abmelden",
+      "manage": "Angemeldete Geräte",
+      "count": "{count, plural, one {# Gerät} other {# Geräte}}",
+      "hint": "Sieh nach, wo du angemeldet bist"
     },
     "security": {
       "title": "Anmeldung und Sicherheit",
@@ -193,8 +199,6 @@
       "emailNone": "Noch keine Adresse",
       "emailPending": "{email} wartet auf den Code",
       "emailUnverified": "{email} · nicht bestätigt",
-      "changeEmail": "Ändern",
-      "addEmail": "Hinzufügen",
       "newEmail": "Neue E-Mail-Adresse",
       "emailRemoveHint": "Leer lassen, um die Adresse zu entfernen.",
       "sendCode": "Code senden",
@@ -209,8 +213,6 @@
       "twoFactor": "Bestätigung in zwei Schritten",
       "twoFactorOn": "{count, plural, one {An · noch # Wiederherstellungscode} other {An · noch # Wiederherstellungscodes}}",
       "twoFactorOff": "Aus",
-      "setUp": "Einrichten",
-      "manage": "Verwalten",
       "continue": "Weiter",
       "scan": "Scanne den QR-Code mit deiner Authenticator-App oder tippe den Schlüssel ein. Gib dann den 6-stelligen Code ein, den sie zeigt.",
       "qrLabel": "QR-Code für deine Authenticator-App",
@@ -222,10 +224,14 @@
       "newRecoveryCodes": "Neue Wiederherstellungscodes",
       "recoveryTitle": "Speichere deine Wiederherstellungscodes",
       "recoveryMessage": "Jeder Code meldet dich einmal an, falls du dein Smartphone verlierst. Sie werden nur jetzt angezeigt.",
-      "recoverySaved": "Gespeichert"
+      "recoverySaved": "Gespeichert",
+      "twoFactorIntro": "Beim Anmelden fragt Streamarr zusätzlich nach einem Code aus deiner Authenticator-App. Derzeit: {state}",
+      "emailIntro": "Für Anmeldecodes und zum Zurücksetzen des Passworts. Derzeit: {state}"
     },
     "playback": {
-      "title": "Wiedergabe"
+      "title": "Wiedergabe",
+      "quality": "Versionswahl",
+      "deviceAndServer": "Gerät und Server"
     },
     "rankingProfile": {
       "title": "Bewertungsprofil",
@@ -544,11 +550,20 @@
           "hd": "1080p und 4K werden puffern; 720p läuft.",
           "tooSlow": "Selbst 720p kann puffern."
         }
-      },
-      "summary": "Serverstatus, Geschwindigkeitstest und Diagnose"
+      }
     },
     "app": {
-      "title": "App"
+      "title": "App",
+      "preferences": "Auf diesem Gerät"
+    },
+    "overview": {
+      "accountHint": "Profil, Anmeldung und Geräte",
+      "twoFactorOn": "Bestätigung in zwei Schritten an",
+      "twoFactorOff": "Bestätigung in zwei Schritten aus",
+      "appSummary": "{language} · Leistung: {performance}",
+      "updateReady": "Update bereit",
+      "aboutSummary": "App {app} · Server {server}",
+      "loading": "…"
     }
   },
   "onboarding": {
@@ -1520,7 +1535,6 @@
     "reasonLabel": "Grund: {reason}"
   },
   "serviceStatus": {
-    "sectionTitle": "Serverstatus",
     "category": {
       "usenet": {
         "down": "Störung beim Usenet-Anbieter",
@@ -1580,7 +1594,6 @@
     },
     "checkedAt": "Zuletzt geprüft {time}",
     "checkAgain": "Erneut prüfen",
-    "openDiagnostics": "Verbindung & Diagnose",
     "tabDot": "Serverstörung"
   },
   "appUpdate": {
@@ -1827,7 +1840,8 @@
   "versions": {
     "title": "Versionen",
     "subtitle": "{title} · {count, plural, one {# Version} other {# Versionen}}",
-    "incomplete": "{title} · einige Quellen haben nicht geantwortet, die Liste ist evtl. unvollständig",
+    "incomplete": "{title} · Teilergebnisse",
+    "stale": "{title} · Versionen werden aktualisiert",
     "emptyTitle": "Noch keine Versionen",
     "emptyMessage": "Für diesen Titel gibt es noch keine abspielbare Version.",
     "current": "Zuletzt gespielt",
@@ -1842,6 +1856,10 @@
       "degraded": "Eingeschränkt"
     },
     "bitrate": "≈ {mbps, number, ::.#} Mbit/s",
+    "retention": {
+      "label": "Zu alt",
+      "description": "Älter als die Aufbewahrung deiner Provider ({days, plural, one {# Tag} other {# Tage}})"
+    },
     "age": "{days, plural, =0 {Heute} one {# Tag alt} other {# Tage alt}}",
     "method": {
       "direct": "Direkte Wiedergabe",
@@ -2348,7 +2366,8 @@
       "removeAllTitle": "Alle Downloads dieses Profils löschen?",
       "removeAllMessage": "{count, plural, one {# Download} other {# Downloads}} ({size}) werden von diesem Gerät gelöscht. Du kannst sie später wieder herunterladen.",
       "removeAllConfirm": "Alle löschen",
-      "removedAll": "Alle Downloads gelöscht"
+      "removedAll": "Alle Downloads gelöscht",
+      "wifiOnlyShort": "Nur WLAN"
     },
     "notification": {
       "episode": "{series} · S{season}, F{episode}"

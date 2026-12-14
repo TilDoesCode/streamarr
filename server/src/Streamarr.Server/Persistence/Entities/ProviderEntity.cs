@@ -17,6 +17,7 @@ public sealed class ProviderEntity
     public string? PasswordEncrypted { get; set; }
 
     public int MaxConnections { get; set; } = 10;
+    public int? RetentionDays { get; set; }
     public int Priority { get; set; }
     public bool Enabled { get; set; } = true;
 

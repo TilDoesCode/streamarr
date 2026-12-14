@@ -15,6 +15,7 @@ import {
   type NextEpisode,
 } from '@/browse/queries';
 import { seasonName } from '@/browse/season-name';
+import { useTitlePreview } from '@/browse/title-open';
 import {
   ResumeProgress,
   resumeSeconds,
@@ -26,6 +27,7 @@ import { specNote, versionSpec } from '@/browse/version-format';
 import { entryIndex } from '@/browse/version-panel';
 import { useOpenVersions, VersionPicker } from '@/browse/version-picker';
 import { VersionSummary } from '@/browse/version-summary';
+import { episodeWorkId } from '@/lib/work-id';
 import { GlassButton, GlassChip } from '@/components/glass';
 import { END_OF_ROW, FocusGuide, FocusSection } from '@/components/focus';
 import { ErrorState } from '@/components/states/error-state';
@@ -67,6 +69,7 @@ function SeriesPhone() {
   const params = useLocalSearchParams<{ id: string; season?: string; episode?: string }>();
   const tmdbId = routeNumber(params.id);
   const series = useSeriesDetail(tmdbId);
+  const seeded = useTitlePreview('series', tmdbId);
   const [picked, setPicked] = useState<number | undefined>(routeNumber(params.season));
   const [versionsOpen, setVersionsOpen] = useState(false);
   // TV: Back from the player lands on the version card that started it.
@@ -82,7 +85,7 @@ function SeriesPhone() {
     next?.seasonNumber ??
     seasons.find((season) => season.seasonNumber > 0)?.seasonNumber ??
     seasons[0]?.seasonNumber;
-  const season = useSeasonWithVersions(data ? tmdbId : undefined, seasonNumber);
+  const season = useSeasonWithVersions(tmdbId, seasonNumber);
   // Opened on an episode (?season=&episode=, e.g. from Continue Watching): that episode is the hero's target.
   const deepEpisode = routeNumber(params.episode);
   const deepActive = deepEpisode !== undefined && seasonNumber === routeNumber(params.season);
@@ -111,13 +114,22 @@ function SeriesPhone() {
   const again =
     !next && allPlayed && tmdbId !== undefined
       ? {
-          workId: `tmdb-tv-${tmdbId}-s${String(firstSeason).padStart(2, '0')}e01`,
+          workId: episodeWorkId(tmdbId, firstSeason, 1),
           seasonNumber: firstSeason,
           episodeNumber: 1,
         }
       : null;
   const playTarget = deepPending ? null : (chosen ?? next ?? again);
-  const phoneList = useVersions(playTarget?.workId).data?.versions ?? [];
+  const versionsWorkId = deepPending
+    ? episodeWorkId(tmdbId, seasonNumber, deepEpisode)
+    : playTarget?.workId;
+  const reportedCount = chosenEpisode?.versionCount;
+  const unavailable =
+    reportedCount === 0 ||
+    (reportedCount == null &&
+      ((!!versionsWorkId && versionsWorkId === seeded?.unavailableEpisodeWorkId) ||
+        (versionsWorkId === next?.workId && next?.available === false)));
+  const phoneList = useVersions(versionsWorkId, !unavailable).data?.versions ?? [];
   const download = useWorkDownloadUi(playTarget?.workId);
   const openDownload = useOpenDownload();
   const seasonDownloads = useSeriesDownloadCounts(data?.workId);
@@ -269,6 +281,7 @@ function SeriesPhone() {
             tint={data.tint}
             testIDPrefix="series"
             workId={playTarget?.workId ?? null}
+            unavailable={unavailable}
             title={nextTitle}
             watch={nextWatch}
             playLabel={nextPlayLabel}
@@ -279,6 +292,7 @@ function SeriesPhone() {
         deepPending || playTarget?.workId ? (
           <VersionSummary
             workId={playTarget?.workId}
+            unavailable={unavailable}
             watch={nextWatch}
             local={download.local}
             kind="episode"

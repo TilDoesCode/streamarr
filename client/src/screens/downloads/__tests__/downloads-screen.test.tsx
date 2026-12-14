@@ -350,7 +350,7 @@ describe('Settings → Downloads', () => {
   beforeEach(() => resetWorld(seed));
 
   it('switches Wi-Fi only, downloads at once and delete-watched, and deletes all after asking', async () => {
-    await open('/settings');
+    await open('/settings/downloads');
     const user = userEvent.setup();
     const manager = world.downloads!.manager;
     const wifi = jest.spyOn(manager, 'setWifiOnly');
@@ -378,7 +378,7 @@ describe('Settings → Downloads', () => {
   });
 
   it('opens the Downloads screen', async () => {
-    const { router } = await open('/settings');
+    const { router } = await open('/settings/downloads');
     await userEvent.setup().press(await screen.findByTestId('settings-downloads-open', {}, WAIT));
     await waitFor(() => expect(router.getPathname()).toBe('/downloads'));
   });
@@ -386,8 +386,8 @@ describe('Settings → Downloads', () => {
   it('is not there where downloads do not exist', async () => {
     world.downloads = null;
     await open('/settings');
-    expect(await screen.findByTestId('settings-playback', {}, WAIT)).toBeOnTheScreen();
-    expect(screen.queryByTestId('settings-downloads')).toBeNull();
+    expect(await screen.findByTestId('settings-category-playback', {}, WAIT)).toBeOnTheScreen();
+    expect(screen.queryByTestId('settings-category-downloads')).toBeNull();
   });
 });
 
