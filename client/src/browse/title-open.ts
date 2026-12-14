@@ -24,6 +24,7 @@ export type TitleTarget = {
   tmdbId: number;
   season?: number;
   episode?: number;
+  unavailable?: true;
 };
 
 /** What a list already knows about a title: the detail's first frame paints it before its own query answers. */
@@ -37,6 +38,7 @@ export type TitlePreview = {
   highlight?: string | null;
   year?: number | null;
   overview?: string | null;
+  unavailableEpisodeWorkId?: string;
 };
 
 // Focus has to rest this long on a card before its detail loads: a D-pad sweep fetches nothing.
@@ -112,7 +114,8 @@ export async function prefetchTitle(
   target: TitleTarget,
   versions?: (workId: string) => Promise<void>
 ): Promise<void> {
-  const peek = (workId: string | null | undefined) => (workId ? versions?.(workId) : undefined);
+  const peek = (workId: string | null | undefined) =>
+    workId && !target.unavailable ? versions?.(workId) : undefined;
   if (target.kind === 'movie') {
     await Promise.all([
       queryClient.prefetchQuery(movieDetailQuery(context, target.tmdbId)),
@@ -170,7 +173,14 @@ export function useOpenTitle() {
   const context = useDetailQueryContext();
   const versions = usePrefetchCachedVersions(context);
   return (target: TitleTarget, preview?: TitlePreview) => {
-    if (preview) seedTitlePreview(queryClient, context.accountId, target, preview);
+    const unavailableEpisodeWorkId = target.unavailable
+      ? episodeWorkId(target.tmdbId, target.season, target.episode)
+      : undefined;
+    if (preview || unavailableEpisodeWorkId)
+      seedTitlePreview(queryClient, context.accountId, target, {
+        ...preview,
+        unavailableEpisodeWorkId,
+      });
     void prefetchTitle(queryClient, context, target, versions);
     router.push(titleTargetHref(target));
   };

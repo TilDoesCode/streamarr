@@ -107,6 +107,9 @@ export function featuredInfoTarget(
     tmdbId: featured.tmdbId,
     ...(season !== undefined ? { season } : null),
     ...(season !== undefined && episode !== undefined ? { episode } : null),
+    ...(featured.episode?.available === false || detail?.unavailable
+      ? { unavailable: true }
+      : null),
   };
 }
 

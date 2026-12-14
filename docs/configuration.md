@@ -73,6 +73,7 @@ indexer.
 | `Streamarr:Search:PerIndexerRateLimitMilliseconds` | 1000 | Time to refill one request token. Set to 0 to disable token pacing. |
 | `Streamarr:Search:PerIndexerRateLimitBurst` | 4 | Maximum accumulated request tokens per indexer. Use 1 for evenly paced starts. |
 | `Streamarr:Search:PerIndexerSequentialCooldownSeconds` | 30 | After HTTP 429 and the advertised `Retry-After` delay, the indexer serves one request at a time for this long. Without a delay header, the server waits one refill interval, or one second when pacing is disabled. |
+
 ## VPN tunnels
 
 Under **Tunnels**, import your VPN provider's WireGuard `.conf` (Mullvad, ProtonVPN,

@@ -138,8 +138,15 @@ export function SeriesStage() {
   const shown = resolved && selection ? { season: selection.season, episode: resolved } : last;
   const episode = shown?.episode;
   const earlyWorkId = episodeWorkId(tmdbId, requested.season, requested.episode);
-  useVersions(earlyWorkId, earlyWorkId !== episode?.workId);
-  const target = usePlayTarget(episode?.workId, episode?.watch);
+  useVersions(
+    earlyWorkId,
+    earlyWorkId !== episode?.workId && earlyWorkId !== seeded?.unavailableEpisodeWorkId
+  );
+  const unavailable =
+    !!episode &&
+    (episode.versionCount === 0 ||
+      (episode.versionCount == null && episode.workId === seeded?.unavailableEpisodeWorkId));
+  const target = usePlayTarget(episode?.workId, episode?.watch, unavailable);
   const local = useLocalDownload(episode?.workId);
   const downloadsHere = !!useDownloadsUi();
   const openDownload = useOpenDownload();
@@ -301,6 +308,7 @@ export function SeriesStage() {
                   workId={episode.workId}
                   title={episodeTitle(episode, shown.season)}
                   watch={episode.watch}
+                  unavailable={unavailable}
                   onVersions={sheetFor}
                   markTitle={episode.title ?? undefined}
                   // Only the first appearance takes TV focus; later selections never move it.

@@ -15,6 +15,7 @@ import {
   type NextEpisode,
 } from '@/browse/queries';
 import { seasonName } from '@/browse/season-name';
+import { useTitlePreview } from '@/browse/title-open';
 import {
   ResumeProgress,
   resumeSeconds,
@@ -67,6 +68,7 @@ function SeriesPhone() {
   const params = useLocalSearchParams<{ id: string; season?: string; episode?: string }>();
   const tmdbId = routeNumber(params.id);
   const series = useSeriesDetail(tmdbId);
+  const seeded = useTitlePreview('series', tmdbId);
   const [picked, setPicked] = useState<number | undefined>(routeNumber(params.season));
   const [versionsOpen, setVersionsOpen] = useState(false);
   // TV: Back from the player lands on the version card that started it.
@@ -120,7 +122,13 @@ function SeriesPhone() {
   const versionsWorkId = deepPending
     ? episodeWorkId(tmdbId, seasonNumber, deepEpisode)
     : playTarget?.workId;
-  const phoneList = useVersions(versionsWorkId).data?.versions ?? [];
+  const reportedCount = chosenEpisode?.versionCount;
+  const unavailable =
+    reportedCount === 0 ||
+    (reportedCount == null &&
+      ((!!versionsWorkId && versionsWorkId === seeded?.unavailableEpisodeWorkId) ||
+        (versionsWorkId === next?.workId && next?.available === false)));
+  const phoneList = useVersions(versionsWorkId, !unavailable).data?.versions ?? [];
   const download = useWorkDownloadUi(playTarget?.workId);
   const openDownload = useOpenDownload();
   const seasonDownloads = useSeriesDownloadCounts(data?.workId);
@@ -260,6 +268,7 @@ function SeriesPhone() {
             tint={data.tint}
             testIDPrefix="series"
             workId={playTarget?.workId ?? null}
+            unavailable={unavailable}
             title={nextTitle}
             watch={nextWatch}
             playLabel={nextPlayLabel}
@@ -270,6 +279,7 @@ function SeriesPhone() {
         playTarget?.workId ? (
           <VersionSummary
             workId={playTarget.workId}
+            unavailable={unavailable}
             watch={nextWatch}
             local={download.local}
             kind="episode"
