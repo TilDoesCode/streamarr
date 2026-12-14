@@ -114,3 +114,14 @@ shared package, so the built-in server keeps running across switches.
 - Emulator stability: one system_server SIGSEGV on emulator-5572 under host load (see log); sb_profiled then needs a
   reboot to recover (`DeadSystemException` on every request) — a Streamybox robustness follow-up, unrelated to the
   contract code paths (no provider activity in the 36 s before the crash).
+
+## Merge of main (2026-12-14, after feat/provider-retention + feat/settings-ia)
+
+- `git merge main` → bf6a0e73; only conflict `docs/client/JOURNAL.md` (kept both lines). The settings IA moved the
+  category pages under `(settings)/settings/`, but they read language/performance mode through `src/i18n/languages.ts`
+  and `src/performance/performance-mode.ts`, which already use `profileSettings`, so they follow the Streamybox profile
+  unchanged. Main added no new persisted stores (checked every `deviceSettings` / `createMMKV` / SecureStore user in the
+  merged tree). No profile UI was added by this task, so nothing to place in the new settings structure.
+- After the merge: `npm run typecheck` 0 errors, `npm run lint` 0 problems; profile + settings + i18n + performance +
+  accounts suites 31/31 (170 tests); full `npx jest --maxWorkers=4` 317/319 suites, 3292/3294 tests, the same two
+  date-expired `progress-sync` failures as on `main`.
