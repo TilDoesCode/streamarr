@@ -599,10 +599,10 @@ index 2cbc397..f743e6c 100644
 +) : VideoEventPayload
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindDataSource.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindDataSource.kt
 new file mode 100644
-index 0000000..33cf16f
+index 0000000..e625268
 --- /dev/null
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindDataSource.kt
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,152 @@
 +package expo.modules.video.rewind
 +
 +import android.app.ActivityManager
@@ -638,6 +638,9 @@ index 0000000..33cf16f
 +    val media = path.contains("/api/v1/stream/") || (path.contains("/api/v1/transcode/") && path.endsWith(".m4s"))
 +    return if (media) "${uri.scheme}://${uri.encodedAuthority}${uri.encodedPath}" else null
 +  }
++
++  /** A produced segment may be made again with other bytes under its address; a release file never changes. */
++  fun isProduced(key: String): Boolean = key.endsWith(".m4s")
 +
 +  private fun create(context: Context): RewindStore? {
 +    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
@@ -689,12 +692,17 @@ index 0000000..33cf16f
 +    val name = key
 +    if (held == null || name == null) return openUpstream(dataSpec)
 +    if (remaining == C.LENGTH_UNSET.toLong()) held.length(name)?.let { remaining = it - position }
-+    if (remaining > 0 && held.has(name, position)) return remaining
++    if (remaining > 0 && if (RewindCache.isProduced(name)) held.hasRest(name, position) else held.has(name, position)) return remaining
 +    return openUpstream(dataSpec)
 +  }
 +
 +  private fun openUpstream(from: DataSpec): Long {
 +    upstreamOpen = true
++    val name = key
++    // Only one whole copy of a produced segment is kept: never parts of two.
++    if (name != null && RewindCache.isProduced(name)) {
++      if (from.position == 0L && from.length == C.LENGTH_UNSET.toLong()) store?.drop(name) else store = null
++    }
 +    val length = upstream.open(from)
 +    if (length != C.LENGTH_UNSET.toLong()) {
 +      if (from.length == C.LENGTH_UNSET.toLong()) key?.let { store?.setLength(it, from.position + length) }
@@ -715,7 +723,10 @@ index 0000000..33cf16f
 +      openUpstream(rest(checkNotNull(spec)))
 +    }
 +    val count = upstream.read(buffer, offset, limit)
-+    if (count == C.RESULT_END_OF_INPUT) return count
++    if (count == C.RESULT_END_OF_INPUT) {
++      if (held != null && name != null && remaining == C.LENGTH_UNSET.toLong()) held.setLength(name, position)
++      return count
++    }
 +    if (held != null && name != null) held.write(name, position, buffer, offset, count)
 +    return advance(count)
 +  }
@@ -746,10 +757,10 @@ index 0000000..33cf16f
 +}
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindStore.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindStore.kt
 new file mode 100644
-index 0000000..64b7922
+index 0000000..d8fb16d
 --- /dev/null
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindStore.kt
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,123 @@
 +package expo.modules.video.rewind
 +
 +/** Fixed memory outside the Java heap that the store copies media bytes into. */
@@ -769,6 +780,8 @@ index 0000000..64b7922
 +  private val lengths = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
 +    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>) = size > MAX_LENGTHS
 +  }
++  private val freed = ArrayDeque<Int>()
++  private var used = 0
 +  private var closed = false
 +
 +  @Synchronized
@@ -781,6 +794,31 @@ index 0000000..64b7922
 +
 +  @Synchronized
 +  fun has(key: String, position: Long): Boolean = !closed && chunkAt(key, position) != null
++
++  /** Every byte from [position] to the end is held. */
++  @Synchronized
++  fun hasRest(key: String, position: Long): Boolean {
++    val end = lengths[key] ?: return false
++    var at = position
++    while (!closed && at < end) {
++      val chunk = chunkAt(key, at) ?: return false
++      at += chunk.to - (at % chunkBytes).toInt()
++    }
++    return !closed && position < end && at >= end
++  }
++
++  /** Forgets [key]: its next copy may have other bytes. */
++  @Synchronized
++  fun drop(key: String) {
++    lengths.remove(key)
++    val gone = chunks.entries.iterator()
++    while (gone.hasNext()) {
++      val (id, chunk) = gone.next()
++      if (id.key != key) continue
++      freed.add(chunk.slot)
++      gone.remove()
++    }
++  }
 +
 +  /** Copies what is held from [position] on, up to the end of its chunk; 0 = nothing there. */
 +  @Synchronized
@@ -834,7 +872,8 @@ index 0000000..64b7922
 +  }
 +
 +  private fun freeSlot(): Int {
-+    if (chunks.size < slots) return chunks.size
++    freed.removeFirstOrNull()?.let { return it }
++    if (used < slots) return used++
 +    val eldest = chunks.entries.iterator()
 +    val slot = eldest.next().value.slot
 +    eldest.remove()

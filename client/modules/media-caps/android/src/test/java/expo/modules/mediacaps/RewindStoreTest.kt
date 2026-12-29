@@ -84,4 +84,31 @@ class RewindStoreTest {
     assertEquals(0, store.read("a", 0, ByteArray(8), 0, 8))
     assertEquals(null, store.length("a"))
   }
+
+  @Test
+  fun `the rest counts as held only without a gap up to the known end`() {
+    store.write("a", 0, media(0, 40), 0, 40)
+    assertFalse(store.hasRest("a", 0))
+    store.setLength("a", 45)
+    assertFalse(store.hasRest("a", 0))
+    store.write("a", 40, media(40, 5), 0, 5)
+    assertTrue(store.hasRest("a", 0))
+    assertTrue(store.hasRest("a", 44))
+    assertFalse(store.hasRest("a", 45))
+  }
+
+  @Test
+  fun `a dropped copy leaves nothing behind and frees its room for others`() {
+    store.write("a", 0, media(0, 32), 0, 32)
+    store.write("b", 0, media(90, 32), 0, 32)
+    store.setLength("a", 32)
+    store.drop("a")
+    assertFalse(store.has("a", 0))
+    assertFalse(store.hasRest("a", 0))
+    store.write("a", 0, media(50, 16), 0, 16)
+    store.write("c", 0, media(70, 16), 0, 16)
+    assertArrayEquals(media(50, 16), readAll("a", 0, 32))
+    assertArrayEquals(media(70, 16), readAll("c", 0, 16))
+    assertArrayEquals(media(90, 32), readAll("b", 0, 32))
+  }
 }
