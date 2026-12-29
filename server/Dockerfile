@@ -30,7 +30,7 @@ RUN EXPO_BASE_URL=/watch npx expo export --platform web --output-dir dist
 # ---- 1c. VPN tunnel helper ----------------------------------------------------------
 # Userspace WireGuard (wireguard-go + gVisor netstack): no TUN device, no capabilities, so it
 # runs inside this read-only, cap_drop=ALL container. Cross-compiled on the native builder.
-FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS tunnel
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS tunnel
 ARG TARGETARCH
 ARG STREAMARR_VERSION=
 WORKDIR /tunnel
