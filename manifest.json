@@ -9,6 +9,14 @@
     "imageUrl": "",
     "versions": [
       {
+        "version": "0.24.0.0",
+        "changelog": "Skipping back and forward is faster and no longer restarts the title. Three causes are fixed: short rebuffers after a skip, or on a busy device, no longer count as a slow source and switch the quality, and MKV files with AAC audio no longer produce a broken first segment. The server reads further ahead after a seek and sends a segment while it is still being produced; Android keeps recently loaded video in memory, so short skips back play from there. The Android TV player has a new seek bar without the focus ring, shows the target time while scrubbing, follows the remote's directions and drops the Now playing label; the subtitle menu can be navigated properly and releases with more than 16 subtitle tracks show all of them. Choosing Original quality works again after a lower one. Releases listed in the app no longer end in \"version not found\". The VPN tunnel helper uses Go 1.27.5 (security fixes). The iPhone/iPad and Android TV apps need an update for this release (new native code; the app shows the update). The Jellyfin plugin code is unchanged.",
+        "targetAbi": "10.11.11.0",
+        "sourceUrl": "https://github.com/TilDoesCode/streamarr/releases/download/v0.24.0/streamarr-jellyfin-0.24.0.zip",
+        "checksum": "46205fa70019f728e366c4ffeea57c6d",
+        "timestamp": "2026-12-29T06:28:12Z"
+      },
+      {
         "version": "0.23.0.0",
         "changelog": "Faster version lists: the server fetches an indexer's result pages in parallel with a short burst instead of one page per second, shows the best results after at most 3 seconds and serves known lists immediately while refreshing them in the background. Usenet providers can carry their advertised retention; releases older than the longest retention of all enabled providers get a red \"Beyond retention\" chip in the app and the web UI. The app's settings are an overview with Account, Playback, Downloads, App and About pages; switching episodes no longer moves the layout; the playback start error always fits the screen with a Details toggle; the player hides the status bar and home indicator on iPhone/iPad and the navigation bar on Android phones. On a Streamybox with OS 1.7.5 every Streamybox profile gets its own Streamarr accounts, progress, downloads and settings. The iPhone/iPad and Android TV apps need an update for this release (new native code; the app shows the update). The Jellyfin plugin code is unchanged.",
         "targetAbi": "10.11.11.0",
