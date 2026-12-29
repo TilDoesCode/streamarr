@@ -68,12 +68,14 @@ public static class Fmp4TrackSplit
     }
 
     /// <summary>Reads only the moof boxes of a seekable muxed segment and plans the single-track output.</summary>
-    public static async Task<IReadOnlyList<Part>> PlanAsync(Stream source, uint trackId, CancellationToken ct)
+    public static Task<IReadOnlyList<Part>> PlanAsync(Stream source, uint trackId, CancellationToken ct)
+        => PlanAsync(source, trackId, 0, source.Length, ct);
+
+    /// <summary>Same for the whole boxes between <paramref name="position"/> and <paramref name="length"/>, e.g. of a segment that still grows.</summary>
+    public static async Task<IReadOnlyList<Part>> PlanAsync(Stream source, uint trackId, long position, long length, CancellationToken ct)
     {
         var parts = new List<Part>();
         var header = new byte[16];
-        long position = 0;
-        var length = source.Length;
         while (position + 8 <= length)
         {
             source.Position = position;

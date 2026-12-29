@@ -3,27 +3,30 @@ using System.Text;
 
 namespace Streamarr.Server.Transcoding;
 
-/// <summary>Splits ffmpeg's fMP4 stdout (one fragment per keyframe) into the planned segments, writing each atomically once it reaches the next boundary.</summary>
-public sealed class RemuxSegmenter(
+/// <summary>Splits ffmpeg's fMP4 stdout (short fragments, a new one at every keyframe) into the planned segments; each can be served while it grows and gets its name once complete.</summary>
+public sealed class Fmp4Segmenter(
     string directory,
     string initFileName,
     SegmentTimeline timeline,
     int startSegment,
     double tolerance,
+    bool dropPreRoll,
+    string run,
     Func<byte[], Fmp4Init> adoptInit,
+    Action<OpenSegment> segmentOpened,
     Action<int, int> segmentWritten,
     Action<double, long> progress,
     ILogger logger)
 {
     private const long MaxBoxBytes = 1L << 30;
 
-    private readonly List<byte[]> _pending = [];
     private readonly List<byte[]> _orphans = [];
     private Fmp4Init? _init;
     private Dictionary<uint, long> _editShift = [];
     private byte[]? _ftyp;
     private byte[]? _moof;
-    private int? _current;
+    private OpenSegment? _open;
+    private FileStream? _file;
     private double? _firstStart;
     private long _frames;
 
@@ -31,6 +34,20 @@ public sealed class RemuxSegmenter(
 
     /// <summary>Consumes the stream until EOF; the last segment is only written when <paramref name="exitedCleanly"/> confirms a normal end.</summary>
     public async Task RunAsync(Stream input, Func<Task<bool>> exitedCleanly, CancellationToken ct)
+    {
+        try
+        {
+            await ReadAsync(input, ct);
+            if (await exitedCleanly())
+                await CompleteAsync();
+        }
+        finally
+        {
+            await AbandonAsync();
+        }
+    }
+
+    private async Task ReadAsync(Stream input, CancellationToken ct)
     {
         var header = new byte[16];
         while (true)
@@ -43,27 +60,17 @@ public sealed class RemuxSegmenter(
             if (size == 1)
             {
                 if (!await FillAsync(input, header.AsMemory(8, 8), ct))
-                    throw new InvalidDataException("Truncated 64-bit box header in the remux output.");
+                    throw new InvalidDataException("Truncated 64-bit box header in the ffmpeg output.");
                 size = (long)BinaryPrimitives.ReadUInt64BigEndian(header.AsSpan(8));
                 headerLength = 16;
             }
             if (size < headerLength || size > MaxBoxBytes)
-                throw new InvalidDataException($"Unexpected '{type}' box of {size} bytes in the remux output.");
+                throw new InvalidDataException($"Unexpected '{type}' box of {size} bytes in the ffmpeg output.");
             var box = new byte[size];
             header.AsSpan(0, headerLength).CopyTo(box);
             if (!await FillAsync(input, box.AsMemory(headerLength), ct))
-                throw new InvalidDataException($"Truncated '{type}' box in the remux output.");
+                throw new InvalidDataException($"Truncated '{type}' box in the ffmpeg output.");
             await HandleAsync(type, box, ct);
-        }
-
-        if (await exitedCleanly())
-        {
-            if (_current is { } last)
-                await FlushAsync(last, ct);
-        }
-        else
-        {
-            _pending.Clear();
         }
     }
 
@@ -85,7 +92,7 @@ public sealed class RemuxSegmenter(
                     .Where(t => t.Shift != 0)
                     .ToDictionary(t => t.TrackId, t => t.Shift);
                 if (_editShift.Count > 0)
-                    logger.LogDebug("Remux run from segment {Start} shifts decode times to the served init: {Shifts}", startSegment, _editShift);
+                    logger.LogDebug("Run from segment {Start} shifts decode times to the served init: {Shifts}", startSegment, _editShift);
                 _init = served;
                 await WriteAtomicallyAsync(Path.Combine(directory, initFileName), [init], ct);
                 break;
@@ -108,50 +115,77 @@ public sealed class RemuxSegmenter(
         var video = fragment.Timings(_init!).FirstOrDefault(t => t.Handler == "vide");
         if (video is null)
         {
-            if (_current is not null)
-                _pending.AddRange([moof, mdat]);
+            if (_open is not null)
+                await AppendAsync([moof, mdat], ct);
             else
                 _orphans.AddRange([moof, mdat]);
             return;
         }
 
         var start = video.StartSeconds;
-        var end = start + video.DurationSeconds;
-        var segment = timeline.IndexAt(start + tolerance);
         _frames += video.Samples;
         _firstStart ??= start;
-        progress(end - _firstStart.Value, _frames);
+        progress(start + video.DurationSeconds - _firstStart.Value, _frames);
 
-        if (start + tolerance < timeline.StartOf(startSegment))
+        // A keyframe starts a segment; other fragments continue the open one or the pre-roll. An encoder that misses a boundary is cut behind it.
+        var belongs = !dropPreRoll || start + tolerance >= timeline.StartOf(startSegment);
+        var segment = Math.Max(startSegment, timeline.IndexAt(video.StartsWithKeyframe ? start + tolerance : start - tolerance));
+        if (belongs && (video.StartsWithKeyframe || !dropPreRoll) && (_open is null || segment > _open.Index))
+        {
+            await CompleteAsync();
+            await OpenAsync(segment, start, ct);
+        }
+        if (_open is null)
         {
             _orphans.Clear();
             return;
         }
-        if (_current is { } open && segment != open)
-            await FlushAsync(open, ct);
-        if (_current is null)
-        {
-            if (SegmentsWritten == 0 && segment > startSegment)
-                logger.LogWarning("Remux run from segment {Start} began at segment {Actual} ({Seconds:0.000}s); earlier segments are unavailable", startSegment, segment, start);
-            _current = segment;
-            _pending.AddRange(_orphans);
-            _orphans.Clear();
-        }
-        _pending.AddRange([moof, mdat]);
-        if (segment + 1 < timeline.Count && end >= timeline.StartOf(segment + 1) - tolerance)
-            await FlushAsync(segment, ct);
+        await AppendAsync([moof, mdat], ct);
     }
 
-    private async Task FlushAsync(int segment, CancellationToken ct)
+    private async Task OpenAsync(int segment, double start, CancellationToken ct)
     {
-        _current = null;
-        if (_pending.Count == 0)
-            return;
-        await WriteAtomicallyAsync(Path.Combine(directory, $"{segment}.m4s"), _pending, ct);
-        _pending.Clear();
-        SegmentsWritten++;
-        segmentWritten(startSegment, segment);
+        if (SegmentsWritten == 0 && segment > startSegment)
+            logger.LogWarning("Run from segment {Start} began at segment {Actual} ({Seconds:0.000}s); earlier segments are unavailable", startSegment, segment, start);
+        var path = SegmentPath(segment) + ".tmp";
+        _file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete, 64 * 1024, useAsync: true);
+        _open = new OpenSegment(segment, path, run);
+        await AppendAsync(_orphans, ct);
+        _orphans.Clear();
+        segmentOpened(_open);
     }
+
+    private async Task AppendAsync(IReadOnlyList<byte[]> boxes, CancellationToken ct)
+    {
+        foreach (var box in boxes)
+            await _file!.WriteAsync(box, ct);
+        await _file!.FlushAsync(ct);
+        _open!.Append(boxes.Sum(b => (long)b.Length));
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (_open is not { } open)
+            return;
+        await _file!.DisposeAsync();
+        File.Move(open.Path, SegmentPath(open.Index), overwrite: true);
+        (_open, _file) = (null, null);
+        open.Complete();
+        SegmentsWritten++;
+        segmentWritten(startSegment, open.Index);
+    }
+
+    private async Task AbandonAsync()
+    {
+        if (_open is not { } open)
+            return;
+        _open = null;
+        open.Abandon();
+        await _file!.DisposeAsync();
+        File.Delete(open.Path);
+    }
+
+    private string SegmentPath(int segment) => Path.Combine(directory, $"{segment}.m4s");
 
     private static async Task WriteAtomicallyAsync(string path, IReadOnlyList<byte[]> parts, CancellationToken ct)
     {
@@ -174,7 +208,7 @@ public sealed class RemuxSegmenter(
             {
                 if (read == 0)
                     return false;
-                throw new EndOfStreamException("The remux output ended inside a box.");
+                throw new EndOfStreamException("The ffmpeg output ended inside a box.");
             }
             read += n;
         }

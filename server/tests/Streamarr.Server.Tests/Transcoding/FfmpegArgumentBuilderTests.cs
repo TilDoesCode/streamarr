@@ -17,22 +17,20 @@ public sealed class FfmpegArgumentBuilderTests
         AssertSequence(args, "-vf", "scale=w=1280:h=720,format=yuv420p");
         AssertSequence(args, "-c:a", "aac", "-ac", "2", "-b:a", "192k", "-filter:a", "atrim=start=0.065");
         AssertSequence(args, "-copyts", "-start_at_zero", "-avoid_negative_ts", "disabled");
-        AssertSequence(args, "-hls_segment_type", "fmp4", "-hls_fmp4_init_filename", "init-1.mp4", "-start_number", "0");
-        AssertSequence(args, "-hls_flags", "temp_file", "-hls_segment_options", "movflags=+frag_discont");
+        AssertSequence(args, "-f", "mp4", "-frag_duration", "500000", "-movflags", "+frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer", "pipe:1");
         AssertSequence(args, "-map", "0:0", "-map", "0:1");
         Assert.DoesNotContain("-ss", args);
         Assert.DoesNotContain("-reconnect", args);
         Assert.DoesNotContain("-hwaccel", args);
-        Assert.Equal(Path.Combine("/work/session", "job-1.m3u8"), args[^1]);
+        Assert.Equal("pipe:1", args[^1]);
     }
 
     [Fact]
-    public void RestartAtASegment_SeeksTheInputAndNumbersSegmentsFromThere()
+    public void RestartAtASegment_SeeksTheInput()
     {
         var args = FfmpegArgumentBuilder.Build(Spec(Plan(), startSegment: 10));
 
         AssertSequence(args, "-ss", "40");
-        AssertSequence(args, "-start_number", "10");
         Assert.True(args.ToList().IndexOf("-ss") < args.ToList().IndexOf("-i"), "-ss must be an input option for fast seeking");
         AssertSequence(args, "-force_key_frames:v", "expr:gte(t,n_forced*4)");
         Assert.DoesNotContain("trim=", string.Join(' ', args));
@@ -342,14 +340,13 @@ public sealed class FfmpegArgumentBuilderTests
         AssertSequence(args, "-map", "0:0", "-map", "0:1", "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn", "-c:v", "copy", "-tag:v", "hvc1");
         AssertSequence(args, "-c:a", "eac3", "-ac", "6", "-b:a", "640k", "-af", "atrim=start=0.009");
         AssertSequence(args, "-copyts", "-start_at_zero", "-avoid_negative_ts", "disabled");
-        AssertSequence(args, "-f", "mp4", "-movflags", "+frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer", "pipe:1");
+        AssertSequence(args, "-f", "mp4", "-frag_duration", "500000", "-movflags", "+frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer", "pipe:1");
         AssertSequence(args, "-map", "0:2", "-c:s", "webvtt", "-avoid_negative_ts", "disabled", "-flush_packets", "1", "-f", "webvtt", "-y",
             Path.Combine("/work/session", "sub-2-1.vtt"));
         Assert.Equal(Path.Combine("/work/session", "sub-4-1.vtt"), args[^1]);
         Assert.DoesNotContain("0:3", args);
         Assert.DoesNotContain("-progress", args);
         Assert.DoesNotContain("-ss", args);
-        Assert.DoesNotContain("-hls_time", args);
         AssertSequence(args, "-reconnect", "1");
     }
 
@@ -374,7 +371,7 @@ public sealed class FfmpegArgumentBuilderTests
     }
 
     [Fact]
-    public void Transcode_WritesOneWebVttFilePerTextSubtitle_NextToTheHlsOutput()
+    public void Transcode_WritesOneWebVttFilePerTextSubtitle_NextToTheMediaOutput()
     {
         var media = Media(codec: "mpeg2video", subtitles: [Subtitle(2, "subrip"), Subtitle(3, "hdmv_pgs_subtitle"), Subtitle(4, "ass", "ger")]);
         var plan = Decide(media, ClientProfile.Default, allowDirect: false);
@@ -383,7 +380,7 @@ public sealed class FfmpegArgumentBuilderTests
 
         Assert.Equal(DeliveryMode.Transcode, plan.Mode);
         AssertSequence(args, "-sn", "-dn");
-        AssertSequence(args, "-hls_segment_options", "movflags=+frag_discont", "-y", Path.Combine("/work/session", "job-1.m3u8"),
+        AssertSequence(args, "pipe:1",
             "-map", "0:2", "-c:s", "webvtt", "-avoid_negative_ts", "disabled", "-flush_packets", "1", "-f", "webvtt", "-y",
             Path.Combine("/work/session", "sub-2-1.vtt"));
         Assert.Equal(Path.Combine("/work/session", "sub-4-1.vtt"), args[^1]);

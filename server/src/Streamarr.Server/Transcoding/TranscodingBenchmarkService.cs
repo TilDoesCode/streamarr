@@ -129,10 +129,8 @@ public sealed class TranscodingBenchmarkService(
             var args = FfmpegArgumentBuilder.Build(spec);
             var firstSegment = Path.Combine(scratch, "0.m4s");
             var startedUtc = DateTime.UtcNow;
-            var result = await FfmpegRun.ExecuteAsync(
-                options.Value.FfmpegPath, args, TimeSpan.FromMinutes(5),
-                (seconds, _) => run.Progress = Math.Clamp(seconds / plan.DurationSeconds, 0, 0.95),
-                CancellationToken.None);
+            var result = await RunAsync(spec, args, timeline, TimeSpan.FromMinutes(5),
+                seconds => run.Progress = Math.Clamp(seconds / plan.DurationSeconds, 0, 0.95));
             var ttfs = WrittenAfter(firstSegment, startedUtc);
 
             if (result.ExitCode != 0)
@@ -187,12 +185,31 @@ public sealed class TranscodingBenchmarkService(
         };
         var target = Path.Combine(seekDirectory, $"{start}.m4s");
         var startedUtc = DateTime.UtcNow;
-        var result = await FfmpegRun.ExecuteAsync(
-            options.Value.FfmpegPath, FfmpegArgumentBuilder.Build(seekSpec), TimeSpan.FromMinutes(2), null, CancellationToken.None);
+        var result = await RunAsync(seekSpec, FfmpegArgumentBuilder.Build(seekSpec), timeline, TimeSpan.FromMinutes(2), _ => { });
         return result.ExitCode == 0 ? WrittenAfter(target, startedUtc) : null;
     }
 
-    /// <summary>ffmpeg finishes a segment in a temp file and renames it, so the file's write time is when it became servable.</summary>
+    /// <summary>Runs ffmpeg through the same segmenter as a session.</summary>
+    private async Task<FfmpegRunResult> RunAsync(
+        FfmpegJobSpec spec, IReadOnlyList<string> args, SegmentTimeline timeline, TimeSpan timeout, Action<double> progress)
+    {
+        var frames = 0L;
+        var segmenter = new Fmp4Segmenter(
+            spec.OutputDirectory, spec.InitFileName, timeline, spec.StartSegment, TranscodeSessionManager.TranscodeTolerance, dropPreRoll: false, spec.JobTag,
+            init => Fmp4.ParseInit(init), _ => { }, (_, _) => { },
+            (seconds, written) =>
+            {
+                frames = written;
+                progress(seconds);
+            },
+            logger);
+        var result = await FfmpegRun.ExecuteAsync(
+            options.Value.FfmpegPath, args, timeout, null, CancellationToken.None,
+            output => segmenter.RunAsync(output, () => Task.FromResult(true), CancellationToken.None));
+        return result with { Frames = frames };
+    }
+
+    /// <summary>A segment is written to a temp file and renamed, so the file's write time is when it was complete.</summary>
     private static double? WrittenAfter(string path, DateTime startedUtc)
         => File.Exists(path) ? Math.Max(0, (File.GetLastWriteTimeUtc(path) - startedUtc).TotalMilliseconds) : null;
 

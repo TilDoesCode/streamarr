@@ -193,8 +193,9 @@ public sealed class TranscodeSessionManager(
         return session;
     }
 
+    /// <summary>The finished segment file, or the segment ffmpeg is writing right now once it has something to serve.</summary>
     /// <param name="requester">Who asks (a player's playlist tag or its address); one requester's own seeks never wait for each other.</param>
-    public async Task<string> GetSegmentAsync(TranscodeSession session, int index, CancellationToken ct, string requester = "")
+    public async Task<(string Path, OpenSegment? Open)> GetSegmentAsync(TranscodeSession session, int index, CancellationToken ct, string requester = "")
     {
         if (index < 0 || index >= session.Timeline.Count)
             throw new TranscodeException("unknown_segment", "The segment is outside this rendition.", 404);
@@ -205,13 +206,18 @@ public sealed class TranscodeSessionManager(
 
         for (var attempt = 0; attempt < 4 && DateTimeOffset.UtcNow < deadline; attempt++)
         {
+            if (Growing(session, index) is { } growing && !File.Exists(path))
+            {
+                session.UseRun(requester);
+                return (path, growing);
+            }
             if (File.Exists(path))
             {
                 NoteFirstSegment(session);
                 if (session.Job is { } current && index >= current.StartSegment)
                     session.UseRun(requester);
                 await ResumeParkedAsync(session);
-                return path;
+                return (path, null);
             }
 
             TranscodeJob? job;
@@ -221,7 +227,7 @@ public sealed class TranscodeSessionManager(
                 if (session.Closed)
                     throw new TranscodeException("session_closed", "The transcode session was closed.", 410);
                 if (File.Exists(path))
-                    return path;
+                    return (path, null);
                 job = await EnsureJobForSegmentLockedAsync(session, index, requester, ticket);
             }
             finally
@@ -235,13 +241,16 @@ public sealed class TranscodeSessionManager(
                 await Task.Delay(ContendedPoll, ct);
                 continue;
             }
-            if (await WaitForAsync(session, job, () => File.Exists(path), deadline, ct, requester))
-                return path;
+            if (await WaitForAsync(session, job, () => Growing(session, index) is not null || File.Exists(path), deadline, ct, requester))
+                return (path, File.Exists(path) ? null : Growing(session, index));
         }
         if (DateTimeOffset.UtcNow >= deadline)
             throw SegmentTimeout();
         throw new TranscodeException("segment_unavailable", "The segment could not be produced.", 503);
     }
+
+    private static OpenSegment? Growing(TranscodeSession session, int index)
+        => session.Job is { HasExited: false, Killed: false, Open: { Length: > 0 } open } && open.Index == index ? open : null;
 
     public async Task<byte[]> GetInitAsync(TranscodeSession session, CancellationToken ct)
     {
@@ -452,10 +461,8 @@ public sealed class TranscodeSessionManager(
             VideoContinueSeconds = continuation?.Video,
             AudioContinueSeconds = continuation?.Audio,
         };
-        var job = remux
-            ? TranscodeJob.Start(options.Value.FfmpegPath, FfmpegArgumentBuilder.Build(spec), session.Directory, spec.JobTag, startSegment,
-                (running, stdout) => CreateSegmenter(session, spec, running).RunAsync(stdout, running.ExitedCleanlyAsync, CancellationToken.None))
-            : TranscodeJob.Start(options.Value.FfmpegPath, FfmpegArgumentBuilder.Build(spec), session.Directory, spec.JobTag, startSegment);
+        var job = TranscodeJob.Start(options.Value.FfmpegPath, FfmpegArgumentBuilder.Build(spec), session.Directory, spec.JobTag, startSegment,
+            (running, stdout) => CreateSegmenter(session, spec, running).RunAsync(stdout, running.ExitedCleanlyAsync, CancellationToken.None));
         session.Job = job;
         logger.LogDebug("Transcode {Handle} run {Run} started at segment {Segment}", session.Handle, spec.JobTag, startSegment);
         return job;
@@ -495,17 +502,32 @@ public sealed class TranscodeSessionManager(
         }
     }
 
-    private RemuxSegmenter CreateSegmenter(TranscodeSession session, FfmpegJobSpec spec, TranscodeJob job)
+    private Fmp4Segmenter CreateSegmenter(TranscodeSession session, FfmpegJobSpec spec, TranscodeJob job)
     {
-        var keyframes = OutputKeyframes(session);
-        var minGap = keyframes.Zip(keyframes.Skip(1), (a, b) => b - a).Where(g => g > 0).DefaultIfEmpty(1).Min();
+        var remux = session.Mode == DeliveryMode.Remux;
         var last = session.Timeline.Count - 1;
-        return new RemuxSegmenter(
-            session.Directory, spec.InitFileName, session.Timeline, spec.StartSegment, Math.Clamp(minGap * 0.4, 0.001, 0.05),
-            session.AdoptRemuxInit,
-            (runStart, segment) => session.CoverSubtitles(runStart, segment == last ? last : segment - 2),
+        return new Fmp4Segmenter(
+            session.Directory, spec.InitFileName, session.Timeline, spec.StartSegment,
+            remux ? KeyframeTolerance(session) : TranscodeTolerance, dropPreRoll: remux, spec.JobTag,
+            session.AdoptInit,
+            open => job.Open = open,
+            (runStart, segment) =>
+            {
+                session.NoteProduced(segment, spec.JobTag);
+                if (remux)
+                    session.CoverSubtitles(runStart, segment == last ? last : segment - 2);
+            },
             job.ReportOutput,
             logger);
+    }
+
+    /// <summary>An encoder puts its keyframe within a frame of the segment grid.</summary>
+    internal const double TranscodeTolerance = 0.25;
+
+    private static double KeyframeTolerance(TranscodeSession session)
+    {
+        var keyframes = OutputKeyframes(session);
+        return Math.Clamp(keyframes.Zip(keyframes.Skip(1), (a, b) => b - a).Where(g => g > 0).DefaultIfEmpty(1).Min() * 0.4, 0.001, 0.05);
     }
 
     /// <summary>A restart begins one keyframe early: open-GOP leading pictures of the target keyframe keep their references, and the segmenter drops the pre-roll.</summary>

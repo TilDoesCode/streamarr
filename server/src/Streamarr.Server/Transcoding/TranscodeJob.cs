@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 
 namespace Streamarr.Server.Transcoding;
 
@@ -53,19 +52,19 @@ public sealed class TranscodeJob
     public Task Exited => _exited.Task;
     public string InitFileName => $"init-{Tag}.mp4";
 
-    /// <summary>Set when the stdout consumer (the remux segmenter) failed; the run then counts as failed even though it was killed.</summary>
+    /// <summary>Set when the stdout consumer (the segmenter) failed; the run then counts as failed even though it was killed.</summary>
     public string? OutputError { get; private set; }
 
     public bool Failed => HasExited && ((!Killed && ExitCode is not 0) || OutputError is not null);
 
-    /// <summary>Starts ffmpeg; with <paramref name="outputConsumer"/> stdout carries media for it instead of <c>-progress</c> lines.</summary>
+    /// <summary>Starts ffmpeg; <paramref name="outputConsumer"/> reads the media from its stdout.</summary>
     public static TranscodeJob Start(
         string ffmpegPath,
         IReadOnlyList<string> arguments,
         string directory,
         string tag,
         int startSegment,
-        Func<TranscodeJob, Stream, Task>? outputConsumer = null)
+        Func<TranscodeJob, Stream, Task> outputConsumer)
     {
         var psi = new ProcessStartInfo(ffmpegPath)
         {
@@ -83,7 +82,7 @@ public sealed class TranscodeJob
         var job = new TranscodeJob(process, directory, tag, startSegment, TranscodeRedaction.RedactArguments(arguments), DateTimeOffset.UtcNow);
         process.Start();
         job._pid = process.Id;
-        job._pumps = Task.WhenAll(outputConsumer is null ? job.PumpProgressAsync() : job.ConsumeOutputAsync(outputConsumer), job.PumpLogAsync());
+        job._pumps = Task.WhenAll(job.ConsumeOutputAsync(outputConsumer), job.PumpLogAsync());
         _ = job.WatchExitAsync();
         return job;
     }
@@ -106,10 +105,13 @@ public sealed class TranscodeJob
         return info.Exists && info.LastWriteTimeUtc >= StartedAtUtc.AddMilliseconds(-5);
     }
 
+    /// <summary>The segment being written right now, or the last one; null until the first has a fragment.</summary>
+    public OpenSegment? Open { get; internal set; }
+
     public bool InitReady()
     {
         var init = new FileInfo(Path.Combine(_directory, InitFileName));
-        return init.Exists && init.Length > 0 && (ProducedByThisRun(StartSegment) || HasExited);
+        return init.Exists && init.Length > 0 && (Open is not null || ProducedByThisRun(StartSegment) || HasExited);
     }
 
     /// <summary>Ends the run for the throttle: no SIGSTOP, because on macOS a stopped child blocks every Process.Start of the server.</summary>
@@ -173,37 +175,6 @@ public sealed class TranscodeJob
         return tail.Count == 0 ? $"ffmpeg exited with code {ExitCode}." : string.Join('\n', tail);
     }
 
-    private async Task PumpProgressAsync()
-    {
-        try
-        {
-            string? line;
-            while ((line = await _process.StandardOutput.ReadLineAsync()) is not null)
-            {
-                var separator = line.IndexOf('=');
-                if (separator <= 0)
-                    continue;
-                var key = line[..separator];
-                var value = line[(separator + 1)..].Trim();
-                switch (key)
-                {
-                    case "fps" when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var fps):
-                        Fps = fps;
-                        break;
-                    case "frame" when long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var frame):
-                        Frames = frame;
-                        break;
-                    case "speed" when double.TryParse(value.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var speed):
-                        Speed = speed;
-                        break;
-                }
-            }
-        }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
-        {
-        }
-    }
-
     private async Task ConsumeOutputAsync(Func<TranscodeJob, Stream, Task> consumer)
     {
         try
@@ -216,7 +187,7 @@ public sealed class TranscodeJob
                 return;
             OutputError = e.Message;
             lock (_logLock)
-                _log.Enqueue($"[remux] {TranscodeRedaction.Redact(e.Message)}");
+                _log.Enqueue($"[segmenter] {TranscodeRedaction.Redact(e.Message)}");
             Interlocked.Exchange(ref _killed, 1);
             ProcessRunner.Kill(_process);
         }

@@ -198,15 +198,21 @@ no longer waits for detection: capability detection starts immediately at startu
 - **Keyframe grid.** Video is encoded with `-force_key_frames expr:gte(t,n_forced*L)` (plus a
   matching GOP for VideoToolbox, QSV, and NVENC), so every segment starts with a keyframe within
   one frame of `N × L`. On ffmpeg < 6 the expression uses absolute times after a seek.
-- **fMP4 timing.** `-copyts -start_at_zero -avoid_negative_ts make_non_negative` plus
+- **Fragments.** A segment consists of fragments of at most 0.5 s (`-frag_duration 500000`), each with its audio and
+  video together. A player can start after the first fragments instead of after the whole segment, whose audio used to
+  come last. A request for the segment that is being produced is answered at once and sent fragment by fragment
+  (`Transfer-Encoding: chunked`, no `Content-Length`); if the run ends before the segment is complete, the body ends
+  without its terminating chunk and the connection closes, so a player sees a failed download, not a short segment.
+- **fMP4 timing.** `-copyts -start_at_zero -avoid_negative_ts disabled` plus
   `movflags=+frag_discont` keep segment timestamps on the original timeline, so segments
   of a restarted run line up with the earlier ones. The served `init.mp4` is normalized
   and identical across restarts.
 - **Segment requests.** A finished segment is served immediately. A segment ffmpeg is
   about to produce is awaited. A request more than ~24 s beyond the encoder, or before
   the current run started, restarts ffmpeg with an input seek at that segment
-  (`-ss N×L -start_number N`). ffmpeg writes segments via `temp_file`, so a file that
-  exists is always complete. An input seek does not trim **stream-copied audio** (and Matroska
+  (`-ss N×L`). ffmpeg writes one fragmented MP4 to stdout and the server cuts it into the segments
+  (`Fmp4Segmenter`, the same for transcodes and remuxes): each grows in a `.tmp` file and gets its name when it is
+  complete, so a named file is always complete. An input seek does not trim **stream-copied audio** (and Matroska
   files with subtitle tracks even seek back to the last subtitle cue, up to 30 s), so a restarted
   run that copies the audio drops the packets before `N×L` with
   `-bsf:a noise=drop=lt(pts*tb\,N×L)` (ffmpeg ≥ 6), keeping the original timestamps.
@@ -301,9 +307,10 @@ longest one rounded (RFC 8216), `#EXT-X-ENDLIST` is present from the start, so p
 
 **How ffmpeg runs.** One process per run: `-c:v copy` (HEVC tagged `hvc1`), audio copied or encoded,
 `-copyts -start_at_zero -avoid_negative_ts disabled`, fragmented MP4 (`frag_keyframe`, `delay_moov`,
-`frag_discont`) on stdout. The server reads that box stream and writes the run's init segment and each
-planned `{n}.m4s` atomically as soon as its last fragment reaches the next boundary; the final segment
-is written only after a clean ffmpeg exit, never after a kill. Serving, throttling (parking), idle stop
+`frag_discont`, fragments of at most 0.5 s) on stdout. The server reads that box stream, writes the run's init
+segment and puts every fragment into its planned `{n}.m4s`: a keyframe at a boundary starts the next segment, and
+that completes the previous one; the final segment
+is complete only after a clean ffmpeg exit, never after a kill. Serving, throttling (parking), idle stop
 and retention are the same as for transcodes.
 
 **Seeks.** A request far from the running copy restarts ffmpeg one keyframe *before* the target
@@ -384,13 +391,13 @@ main.m3u8
 **One ffmpeg process, demuxed on serve.** ffmpeg still writes one fragmented MP4: the video (track 1) plus every
 offered audio track (rendition *i* = track *i* + 2), each with its own codec options (`-c:a:i copy` or
 `-c:a:i aac -ac:a:i 2 …`, converted remux tracks with their own `atrim` origin, copied transcode tracks with their
-own `noise=drop` filter after a restart). The remux segmenter and the transcode's HLS muxer cut it exactly as
+own `noise=drop` filter after a restart). The segmenter cuts it exactly as
 before. When a player asks for `main.m3u8`/`init.mp4`/`{n}.m4s` the server returns only the video track, and
 `audio/{id}/…` returns only that audio track (`Fmp4TrackSplit`: the `moof` keeps that track's `traf`, the `trun`
 data offsets are rewritten against a new `mdat` holding its samples). Video and audio segment *n* therefore come
 from the same fragment: identical boundaries, `EXTINF` durations and restart behaviour, and seeks, the throttle,
 WebVTT subtitles and capacity pools are unchanged. `ffmpeg -hls var_stream_map` was not used: it would replace
-the keyframe-accurate remux segmenter and run every rendition on its own playlist/restart logic.
+the keyframe-accurate segmenter and run every rendition on its own playlist/restart logic.
 
 **Names, codecs, languages.** `NAME` (and the playback response's `label`) is the language in its own name plus
 what is delivered after conversion, e.g. `Deutsch · AAC 2.0` for a German AC-3 5.1 track a browser gets as AAC
@@ -512,7 +519,7 @@ the [API reference](api.md#11-server-side-transcoding).
 | Multi-GPU | `TranscodingMultiGpuTests` | GPU enumeration from fake sysfs/`/dev` trees and `nvidia-smi` output, per-device detection with a scripted ffmpeg (a failing and a working GPU per backend), device pinning in the argv. |
 | TTFF | `TranscodingTtffTests` | Cold-release time to first frame for direct play vs. transcode, start and resume, against a mock provider with realistic latency and throughput; prints the per-stage breakdown. `STREAMARR_TTFF_SEGMENT_SECONDS` compares segment lengths. |
 | Integration | `TranscodingIntegrationTests` | Real server + mock Usenet + **real ffmpeg**: a 3-minute H.264/AC-3 release is transcoded and validated segment by segment (keyframes, timestamps, A/V alignment, continuity across restarts), forward/backward seeks, throttling, idle stop, capacity, capability security, the special samples (10-bit, HDR, interlaced), benchmarks, and that stopping a transcode leaves the direct stream alone. |
-| Remux | `RemuxPlannerTests`, `KeyframeIndexTests`, `RemuxSegmenterTests`, `CodecStringTests`, `RemuxPlaylistTests`, `RemuxIntegrationTests` | Decision matrix, audio ladder, Matroska/MP4 index vs. ffprobe on generated media (irregular keyframes, B-frames, edit lists, no Cues), segment planning, codec strings, WebVTT, the segmenter on real ffmpeg output (restart pre-roll, killed tail), and end to end over mock Usenet: keyframe-accurate playlists, far seeks, HEVC HDR10 signalling, audio conversion, subtitles, separate capacity. |
+| Remux | `RemuxPlannerTests`, `KeyframeIndexTests`, `Fmp4SegmenterTests`, `GrowingSegmentTests`, `CodecStringTests`, `RemuxPlaylistTests`, `RemuxIntegrationTests` | Decision matrix, audio ladder, Matroska/MP4 index vs. ffprobe on generated media (irregular keyframes, B-frames, edit lists, no Cues), segment planning, codec strings, WebVTT, the segmenter on real ffmpeg output (restart pre-roll, killed tail), and end to end over mock Usenet: keyframe-accurate playlists, far seeks, HEVC HDR10 signalling, audio conversion, subtitles, separate capacity. |
 | Player simulator | `server/tools/hlssim` | Plays a rendition like hls.js (buffer target, realtime or faster playhead, scripted seeks, parallel players) against any running server and reports stalls, latencies and segment validation, including WebVTT renditions. `--mode remux` plus client flags (`--video-codecs`, `--audio-codecs`, `--max-channels`, `--ten-bit`, `--hdr-formats`) exercise remuxes. |
 | UI | `web/src/**/*.test.tsx`, `web/e2e/transcoding-ui.spec.ts` | Component tests plus a Playwright run that detects ffmpeg, benchmarks, plays HLS in Chromium, and switches Playback Preview. |
 

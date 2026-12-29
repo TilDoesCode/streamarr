@@ -468,7 +468,9 @@ public sealed class RemuxIntegrationTests(RemuxServerFixture fixture, ITestOutpu
 
         var sessions = fixture.GetRequiredService<TranscodeSessionManager>();
         Assert.True(sessions.TryGet(basePath[(basePath.LastIndexOf('/') + 1)..], out var session));
-        var path = await sessions.GetSegmentAsync(session, 0, CancellationToken.None);
+        // The first answer may have been streamed while the segment grew; only the finished file can be damaged.
+        await raw.GetAsync($"{basePath}/1.m4s");
+        var (path, _) = await sessions.GetSegmentAsync(session, 0, CancellationToken.None);
         var bytes = await File.ReadAllBytesAsync(path);
         await File.WriteAllBytesAsync(path, bytes[..(FindBox(bytes, "moof") + 40)]);
 

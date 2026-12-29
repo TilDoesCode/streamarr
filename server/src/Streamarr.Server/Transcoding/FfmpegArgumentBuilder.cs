@@ -31,11 +31,10 @@ public sealed record FfmpegJobSpec
     public IReadOnlyList<double>? AudioContinueSeconds { get; init; }
 
     public string InitFileName => $"init-{JobTag}.mp4";
-    public string PlaylistFileName => $"job-{JobTag}.m3u8";
     public double StartSeconds => StartSegment * SegmentLength;
 }
 
-/// <summary>Builds the ffmpeg command line for one HLS transcode run; pure and fully unit-tested.</summary>
+/// <summary>Builds the ffmpeg command line of one run (its stdout goes to the <see cref="Fmp4Segmenter"/>); pure and fully unit-tested.</summary>
 public static class FfmpegArgumentBuilder
 {
     public const string UserAgent = "Streamarr-Transcoder/1";
@@ -61,7 +60,10 @@ public static class FfmpegArgumentBuilder
         return procamp.Count == 0 ? toneMap : $"procamp_vaapi={string.Join(':', procamp)},{toneMap}";
     }
 
-    public const string RemuxMovFlags = "+frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer";
+    public const string MovFlags = "+frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer";
+
+    /// <summary>fMP4 on stdout in fragments of at most 0.5 s, so a player holds audio and video long before it has the whole segment.</summary>
+    private static readonly string[] Fmp4Output = ["-f", "mp4", "-frag_duration", "500000", "-movflags", MovFlags, "pipe:1"];
 
     public static IReadOnlyList<string> Build(FfmpegJobSpec spec)
     {
@@ -72,7 +74,6 @@ public static class FfmpegArgumentBuilder
         {
             "-hide_banner", "-nostdin",
             "-loglevel", "level+warning",
-            "-progress", "pipe:1",
         };
 
         if (plan.HardwareDecode || plan.HardwareEncode)
@@ -114,23 +115,13 @@ public static class FfmpegArgumentBuilder
             "-avoid_negative_ts", "disabled",
             "-max_muxing_queue_size", "2048",
             "-max_delay", "5000000",
-            "-f", "hls",
-            "-hls_time", Seconds(spec.SegmentLength),
-            "-hls_segment_type", "fmp4",
-            "-hls_fmp4_init_filename", spec.InitFileName,
-            "-start_number", spec.StartSegment.ToString(CultureInfo.InvariantCulture),
-            "-hls_segment_filename", Path.Combine(spec.OutputDirectory, "%d.m4s"),
-            "-hls_playlist_type", "vod",
-            "-hls_list_size", "0",
-            "-hls_flags", "temp_file",
-            "-hls_segment_options", "movflags=+frag_discont",
-            "-y", Path.Combine(spec.OutputDirectory, spec.PlaylistFileName),
+            .. Fmp4Output,
         ]);
         AddWebVttOutputs(args, spec);
         return args;
     }
 
-    /// <summary>Stream copy into fMP4 on stdout for the <see cref="RemuxSegmenter"/> (source timestamps kept), plus one WebVTT file per text subtitle.</summary>
+    /// <summary>Stream copy into fMP4 on stdout for the <see cref="Fmp4Segmenter"/> (source timestamps kept), plus one WebVTT file per text subtitle.</summary>
     public static IReadOnlyList<string> BuildRemux(FfmpegJobSpec spec)
     {
         var plan = spec.Plan;
@@ -197,9 +188,7 @@ public static class FfmpegArgumentBuilder
             "-copyts", "-start_at_zero",
             "-avoid_negative_ts", "disabled",
             "-max_muxing_queue_size", "4096",
-            "-f", "mp4",
-            "-movflags", RemuxMovFlags,
-            "pipe:1",
+            .. Fmp4Output,
         ]);
 
         AddWebVttOutputs(args, spec);
