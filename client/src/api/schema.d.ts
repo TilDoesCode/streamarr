@@ -14602,7 +14602,7 @@ export interface components {
             forceEngine?: boolean | null;
             /**
              * Format: int32
-             * @description Highest video height the viewer wants; lower than the source means a transcode.
+             * @description Highest video height the viewer wants; lower than the source means a transcode. An explicit null lifts the limit (original quality), leaving it out keeps the current one.
              */
             maxHeight?: number | null;
             /**

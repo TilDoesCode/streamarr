@@ -40,8 +40,20 @@ public sealed record PlaybackPreferencesDto
     /// <summary>True: only <see cref="Engine"/> (<c>native</c> or <c>vlc</c>) plays, as the viewer picked it for this playback (the player's engine menu, "Use VLC" after a failure); null keeps the current value, a new <see cref="Engine"/> without it is a preference.</summary>
     public bool? ForceEngine { get; init; }
 
-    /// <summary>Highest video height the viewer wants; lower than the source means a transcode.</summary>
-    public int? MaxHeight { get; init; }
+    /// <summary>Highest video height the viewer wants; lower than the source means a transcode. An explicit null lifts the limit (original quality), leaving it out keeps the current one.</summary>
+    public int? MaxHeight
+    {
+        get => _maxHeight;
+        init
+        {
+            _maxHeight = value;
+            HasMaxHeight = true;
+        }
+    }
+
+    private readonly int? _maxHeight;
+
+    internal bool HasMaxHeight { get; private init; }
 
     /// <summary>Highest total bitrate the viewer wants (combined with the device's bandwidth cap).</summary>
     public int? MaxBitrateKbps { get; init; }

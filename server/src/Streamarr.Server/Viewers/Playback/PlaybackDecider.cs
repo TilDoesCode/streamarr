@@ -43,7 +43,7 @@ public sealed record PlaybackPreferences(
         var force = (dto.ForceEngine ?? (dto.Engine is null && current.ForceEngine)) && engine != EnginePreference.Auto;
         return new PlaybackPreferences(
             engine,
-            dto.MaxHeight ?? current.MaxHeight,
+            dto.HasMaxHeight ? dto.MaxHeight : current.MaxHeight,
             dto.MaxBitrateKbps ?? current.MaxBitrateKbps,
             dto.AudioLanguage is null ? current.AudioLanguage : Language(dto.AudioLanguage, "audioLanguage"),
             dto.SubtitleLanguage is null ? current.SubtitleLanguage : Language(dto.SubtitleLanguage, "subtitleLanguage"),

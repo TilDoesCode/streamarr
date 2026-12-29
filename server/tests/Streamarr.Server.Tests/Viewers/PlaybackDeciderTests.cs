@@ -794,6 +794,18 @@ public sealed class PlaybackDeciderTests
         Assert.Equal(("invalid_device_profile", 400), (problem.Code, problem.Status));
     }
 
+    [Theory]
+    [InlineData("""{"maxHeight":null}""", null)]
+    [InlineData("""{"engine":"vlc"}""", 720)]
+    [InlineData("""{"maxHeight":480}""", 480)]
+    public void Merge_OriginalQualityLiftsTheHeightLimit_LeavingItOutKeepsIt(string json, int? expected)
+    {
+        var current = PlaybackPreferences.Default with { MaxHeight = 720 };
+        var dto = System.Text.Json.JsonSerializer.Deserialize<PlaybackPreferencesDto>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+
+        Assert.Equal(expected, PlaybackPreferences.Merge(dto, current).MaxHeight);
+    }
+
     [Fact]
     public void Preferences_MergeSetFieldsOverTheCurrentOnes()
     {
