@@ -120,6 +120,7 @@ Grouped by device. None of these can be closed from code or an emulator.
     `[runtime not ready]: Exception in HostFunction: The current activity is no longer available` at the first native call
     (`expo-modules-core NativeModulesProxy` ← `expo/src/Expo.fx`). Library-level startup race → watch on real hardware;
     upstream issue if it repeats. Stack in journal/R1.md.
+    **Repeats (2026-12-29):** TV emulator, cold starts: 0.23.0 12 of 20, 0.24.0 9 of 20 → fix it (journal/REL-0.24.0.md).
   - Reanimated `synchronouslyUpdateUIProps … Unable to find SurfaceMountingManager`: fixed in code in F12 (see Fixed);
     confirm in Q2 on a release build that the log is gone at player close (Google TV) and on the phone R8 build.
   - R8 + resource shrinking: APK 105.1 → 94.3 MB, dex 49.6 → 18.3 MB, smoke (start, session, Home, detail, play) passes, but
