@@ -1,5 +1,7 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using Streamarr.Server.Transcoding;
 
 namespace Streamarr.Tools.SeekBench;
 
@@ -135,12 +137,14 @@ public sealed class HlsPlayer : BufferingPlayer
 {
     private readonly HttpClient _http;
     private readonly Uri _playlist;
+    private readonly Fmp4Init _init;
     private readonly List<(double Start, double Duration, string Uri)> _segments;
 
-    private HlsPlayer(HttpClient http, Uri playlist, List<(double, double, string)> segments, double bufferSeconds) : base(bufferSeconds)
+    private HlsPlayer(HttpClient http, Uri playlist, Fmp4Init init, List<(double, double, string)> segments, double bufferSeconds) : base(bufferSeconds)
     {
         _http = http;
         _playlist = playlist;
+        _init = init;
         _segments = segments;
     }
 
@@ -162,8 +166,8 @@ public sealed class HlsPlayer : BufferingPlayer
                 start += duration;
             }
         }
-        await http.GetByteArrayAsync(new Uri(playlist, "init.mp4"));
-        return new HlsPlayer(http, playlist, segments, bufferSeconds);
+        var init = Fmp4.ParseInit(await http.GetByteArrayAsync(new Uri(playlist, "init.mp4")));
+        return new HlsPlayer(http, playlist, init, segments, bufferSeconds);
     }
 
     protected override async Task DownloadAsync(double from, Action firstByte, Action<double> buffered, CancellationToken ct)
@@ -179,13 +183,36 @@ public sealed class HlsPlayer : BufferingPlayer
                     continue;
                 }
                 response.EnsureSuccessStatusCode();
-                firstByte();
-                await response.Content.CopyToAsync(Stream.Null, ct);
+                await using var body = await response.Content.ReadAsStreamAsync(ct);
+                await ReadFragmentsAsync(body, _segments[i].Start, firstByte, buffered, ct);
                 break;
             }
             var end = _segments[i].Start + _segments[i].Duration;
             buffered(end);
             await WaitForRoomAsync(end, ct);
+        }
+    }
+
+    /// <summary>Counts media fragment by fragment, as a player that parses the segment while it loads.</summary>
+    private async Task ReadFragmentsAsync(Stream body, double at, Action firstByte, Action<double> buffered, CancellationToken ct)
+    {
+        var header = new byte[8];
+        var moof = Array.Empty<byte>();
+        while (await body.ReadAtLeastAsync(header, 8, throwOnEndOfStream: false, ct) == 8)
+        {
+            firstByte();
+            var box = new byte[BinaryPrimitives.ReadUInt32BigEndian(header)];
+            header.CopyTo(box, 0);
+            await body.ReadExactlyAsync(box.AsMemory(8), ct);
+            if (header.AsSpan(4).SequenceEqual("moof"u8))
+            {
+                moof = box;
+            }
+            else if (header.AsSpan(4).SequenceEqual("mdat"u8))
+            {
+                at += Fmp4.ParseSegment(moof, _init).Timings(_init).FirstOrDefault(t => t.Handler == "vide")?.DurationSeconds ?? 0;
+                buffered(at);
+            }
         }
     }
 

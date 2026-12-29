@@ -21,9 +21,9 @@ if (args.Contains("--help"))
     Console.WriteLine($"""
         Measures seeks end to end: real server, real ffmpeg, a provider with latency and speed limits.
           --modes {string.Join(',', allModes)}
-          --runs 3  --rtt 60 (ms)  --conn-mbit 32  --line-mbit 500  --connections 20
+          --runs 3  --rtt 60 (ms)  --conn-mbit 32  --line-mbit 500  --connections 20  --cache-mb 512
           --mbit 70  --seconds 480 (source)  --dir <media and state directory>  --port 39310 (and +1 for NNTP)
-          --json <result file>  --keep-media true
+          --json <result file>  --keep-media true  --rival true (a second viewer plays along)
         """);
     return 0;
 }
@@ -74,6 +74,7 @@ async Task RunAsync(string mode, string nzb, int run)
         ["Streamarr:DataProtectionKeysPath"] = Path.Combine(state, "keys"),
         ["Streamarr:AllowLocalNzbFiles"] = "true",
         ["Streamarr:ConnectionBudget"] = connections.ToString(CultureInfo.InvariantCulture),
+        ["Streamarr:SegmentCacheSizeMb"] = Int("cache-mb", 512).ToString(CultureInfo.InvariantCulture),
         ["Streamarr:PreDownload:CachePath"] = Path.Combine(state, "pre-download"),
         ["Streamarr:Repair:WorkspacePath"] = Path.Combine(state, "repair"),
         ["Streamarr:Transcoding:WorkspacePath"] = Path.Combine(state, "transcode"),
@@ -106,6 +107,8 @@ async Task RunAsync(string mode, string nzb, int run)
     var hls = mode is "remux" or "transcode";
     var resume = seconds / 2;
     IPlayer? player = null;
+    using var ended = new CancellationTokenSource();
+    var rival = arguments.GetValueOrDefault("rival") == "true" ? RivalAsync(http, stream, FileSize(app, stream), ended.Token) : null;
     try
     {
         // A player that resumes: the HLS session is created at the position, direct play opens the file there.
@@ -137,11 +140,22 @@ async Task RunAsync(string mode, string nzb, int run)
         await MeasureAsync("5 quick -10", () => QuickAsync(player, -10));
         await player.PlayAsync(2);
         await MeasureAsync("5 quick +10", () => QuickAsync(player, 10));
+        await player.PlayAsync(2);
+        await MeasureAsync("far (to 7/8)", () => player.SeekAsync(seconds * 7 / 8d));
+        await MeasureAsync("5 quick -10, cold", () => QuickAsync(player, -10));
+        if (!hls)
+            await MeasureAsync("start at 0", () => player.SeekAsync(0));
     }
     finally
     {
         if (player is not null)
             await player.DisposeAsync();
+        await ended.CancelAsync();
+        if (rival is not null)
+        {
+            var stalled = await rival;
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"[{mode} #{run + 1}] the other viewer stalled for {stalled:0.0} s"));
+        }
         await app.StopAsync();
         Directory.Delete(state, recursive: true);
     }
@@ -170,6 +184,31 @@ async Task RunAsync(string mode, string nzb, int run)
         Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
             $"[{mode} #{run + 1}] {name,-18} first {timing.FirstByteMs,6:0} ms  2 s {timing.TwoSecondsMs,6:0} ms  10 s {timing.TenSecondsMs,6:0} ms  articles {results[^1].Articles,3}  restarts {results[^1].Restarts}"));
     }
+}
+
+/// <summary>A second viewer from the start of the file with a buffer of 10 s; returns how long it had nothing to play.</summary>
+async Task<double> RivalAsync(HttpClient http, string stream, long size, CancellationToken ct)
+{
+    var (rate, position, stalled) = ((double)size / seconds, 0L, 0d);
+    try
+    {
+        await using var body = await http.GetStreamAsync(stream, ct);
+        var buffer = new byte[256 * 1024];
+        var clock = Stopwatch.StartNew();
+        while (await body.ReadAsync(buffer, ct) is > 0 and var read)
+        {
+            position += read;
+            var ahead = position / rate - (clock.Elapsed.TotalSeconds - stalled);
+            if (ahead < 0)
+                stalled -= ahead;
+            else if (ahead > 10)
+                await Task.Delay(TimeSpan.FromSeconds(ahead - 10), ct);
+        }
+    }
+    catch (OperationCanceledException)
+    {
+    }
+    return stalled;
 }
 
 static async Task<SeekTiming> QuickAsync(IPlayer player, double step)
