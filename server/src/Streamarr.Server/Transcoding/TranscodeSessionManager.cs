@@ -24,6 +24,9 @@ public sealed class TranscodeSessionManager(
 {
     private const double SeekGapSeconds = 24;
 
+    /// <summary>A run skips stored segments when at least this many lie ahead of it; fewer are produced again faster than ffmpeg restarts.</summary>
+    private const int MinStoredSegmentsToSkip = 3;
+
     /// <summary>Another requester's request back into the replaced run's range waits until the current position was not requested for this long.</summary>
     internal static readonly TimeSpan ContendedWindow = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ContendedPoll = TimeSpan.FromMilliseconds(200);
@@ -216,6 +219,7 @@ public sealed class TranscodeSessionManager(
                 NoteFirstSegment(session);
                 if (session.Job is { } current && index >= current.StartSegment)
                     session.UseRun(requester);
+                await SkipStoredSegmentsAsync(session);
                 await ResumeParkedAsync(session);
                 return (path, null);
             }
@@ -371,6 +375,10 @@ public sealed class TranscodeSessionManager(
                 {
                     await ParkAsync(session, job);
                 }
+                else
+                {
+                    await SkipStoredSegmentsAsync(session);
+                }
             }
             else
             {
@@ -388,6 +396,7 @@ public sealed class TranscodeSessionManager(
     /// <summary>The run serving <paramref name="index"/>, or null to wait (superseded by its own player, contended by another, or restart paced).</summary>
     private async Task<TranscodeJob?> EnsureJobForSegmentLockedAsync(TranscodeSession session, int index, string requester, long ticket)
     {
+        await SkipStoredSegmentsLockedAsync(session);
         var job = session.Job;
         var gap = Gap(session);
         if (job is not null && !job.HasExited && index >= job.StartSegment)
@@ -402,7 +411,8 @@ public sealed class TranscodeSessionManager(
             }
         }
 
-        if (job is not null && !(job.Parked && index == job.Front()))
+        var resumes = job is { Parked: true } && ContinuesAt(session, job.Front(), index);
+        if (job is not null && !resumes)
         {
             if (session.Superseded(requester, ticket, index, gap))
                 return null;
@@ -422,8 +432,12 @@ public sealed class TranscodeSessionManager(
             session.LastError = failed.ErrorSummary();
             throw new TranscodeException("transcode_failed", $"ffmpeg failed: {session.LastError}", 500);
         }
-        return await StartJobLockedAsync(session, index);
+        return await StartJobLockedAsync(session, resumes ? job!.Front() : index);
     }
+
+    /// <summary>True when a run from <paramref name="front"/> produces <paramref name="index"/> next: only stored segments (kept for their cues) lie between.</summary>
+    private static bool ContinuesAt(TranscodeSession session, int front, int index)
+        => index >= front && index - front <= 2 && Enumerable.Range(front, index - front).All(i => Stored(session, i));
 
     private async Task<TranscodeJob> StartJobLockedAsync(TranscodeSession session, int startSegment)
     {
@@ -606,7 +620,7 @@ public sealed class TranscodeSessionManager(
     {
         if (session.Mode != DeliveryMode.Transcode || session.Subtitles.Count == 0 || session.Job is not { } job)
             return;
-        var last = job is { HasExited: true, Killed: false, ExitCode: 0 } ? session.Timeline.Count - 1 : job.Front() - 2;
+        var last = job is { HasExited: true, Killed: false, ExitCode: 0 } ? session.Timeline.Count - 1 : job.ProducedFront() - 2;
         session.CoverSubtitles(job.StartSegment, last);
     }
 
@@ -665,6 +679,58 @@ public sealed class TranscodeSessionManager(
             session.Gate.Release();
         }
     }
+
+    /// <summary>A run that reached segments an earlier run left on disk ends there and continues behind them, instead of producing them again.</summary>
+    private async Task SkipStoredSegmentsAsync(TranscodeSession session)
+    {
+        if (StoredSegmentsEnd(session) is null || !await session.Gate.WaitAsync(0))
+            return;
+        try
+        {
+            await SkipStoredSegmentsLockedAsync(session);
+        }
+        finally
+        {
+            session.Gate.Release();
+        }
+    }
+
+    private async Task SkipStoredSegmentsLockedAsync(TranscodeSession session)
+    {
+        if (session.Closed || session.Job is not { } job || StoredSegmentsEnd(session) is not { } end)
+            return;
+        CoverTranscodedSubtitles(session);
+        session.Reserve(TimeSpan.FromSeconds(settingsService.Current.JobIdleTimeoutSeconds));
+        await job.ParkAsync(end);
+        logger.LogDebug("Transcode {Handle} run {Run} reached stored segments at {Front} and continues at {End}",
+            session.Handle, job.Tag, job.ProducedFront(), end);
+    }
+
+    /// <summary>First segment behind the stored ones the live run is about to produce again, or null when it should go on.</summary>
+    private static int? StoredSegmentsEnd(TranscodeSession session)
+    {
+        if (session.Job is not { HasExited: false } job)
+            return null;
+        var front = job.ProducedFront();
+        if (front == job.StartSegment || !Stored(session, front))
+            return null;
+        CoverTranscodedSubtitles(session);
+        // The cues of the last two segments are only complete once the run read past them.
+        for (var i = job.StartSegment; i < front; i++)
+        {
+            if (!CuesComplete(session, i))
+                return null;
+        }
+        var end = front;
+        while (end < session.Timeline.Count && Stored(session, end) && CuesComplete(session, end))
+            end++;
+        return end - front >= MinStoredSegmentsToSkip ? end : null;
+    }
+
+    private static bool Stored(TranscodeSession session, int segment)
+        => segment < session.Timeline.Count && File.Exists(session.SegmentPath(segment));
+
+    private static bool CuesComplete(TranscodeSession session, int segment) => session.Subtitles.Count == 0 || session.SubtitlesCovered(segment);
 
     /// <summary>Starts a new run at the parked run's front once the player is within half the throttle buffer of it.</summary>
     private async Task ResumeParkedAsync(TranscodeSession session)

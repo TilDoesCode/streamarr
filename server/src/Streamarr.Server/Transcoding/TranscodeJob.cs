@@ -14,6 +14,7 @@ public sealed class TranscodeJob
     private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<int> _processExit = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _front;
+    private int _resumeAt;
     private TimeSpan _cpu;
     private int _parked;
     private int _killed;
@@ -87,8 +88,11 @@ public sealed class TranscodeJob
         return job;
     }
 
+    /// <summary>Where the work continues: the first segment this run has not finished, or behind the stored segments it was parked for.</summary>
+    public int Front() => Math.Max(Volatile.Read(ref _resumeAt), ProducedFront());
+
     /// <summary>First segment index at or after <see cref="StartSegment"/> this run has not yet finished.</summary>
-    public int Front()
+    public int ProducedFront()
     {
         var front = Volatile.Read(ref _front);
         while (ProducedByThisRun(front))
@@ -115,9 +119,11 @@ public sealed class TranscodeJob
     }
 
     /// <summary>Ends the run for the throttle: no SIGSTOP, because on macOS a stopped child blocks every Process.Start of the server.</summary>
-    public async Task ParkAsync()
+    /// <param name="resumeAt">Continue there instead of at the run's own front.</param>
+    public async Task ParkAsync(int resumeAt = 0)
     {
         await KillAsync();
+        Volatile.Write(ref _resumeAt, resumeAt);
         Volatile.Write(ref _parked, 1);
     }
 
