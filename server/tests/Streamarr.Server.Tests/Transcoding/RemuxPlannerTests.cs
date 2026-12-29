@@ -20,6 +20,16 @@ public sealed class RemuxPlannerTests
     private static IEnumerable<string> Codes(IEnumerable<PlanReason> reasons) => reasons.Select(r => r.Code);
 
     [Fact]
+    public void ReleaseWithFortyTextSubtitles_DeliversEveryOne()
+    {
+        var subtitles = Enumerable.Range(0, 40).Select(i => Subtitle(i + 2, "subrip", title: $"Track {i}")).ToArray();
+        var plan = Decide(Media(container: "matroska,webm", audioCodec: "ac3", channels: 6, subtitles: subtitles), Browser, allowDirect: false);
+
+        Assert.Equal(DeliveryMode.Remux, plan.Mode);
+        Assert.Equal(subtitles.Select(s => s.Index), plan.Subtitles.Where(s => s.Delivered).Select(s => s.Stream.Index));
+    }
+
+    [Fact]
     public void MkvWithAc3_ForABrowser_IsRemuxedWithAacStereo_AndExplainsWhy()
     {
         var plan = Decide(Media(container: "matroska,webm", audioCodec: "ac3", channels: 6), Browser, allowDirect: false);

@@ -648,10 +648,13 @@ public static class TranscodePlanner
     /// <summary>AC-3 and E-AC-3 encode 32, 44.1 and 48 kHz only.</summary>
     private static int? DolbySampleRate(SourceAudioStream audio) => audio.SampleRate is 48_000 or 44_100 or 32_000 ? null : 48_000;
 
+    /// <summary>Streaming originals carry 30–45 languages; a track beyond the limit could be listed but never shown.</summary>
+    internal const int MaxSubtitles = 64;
+
     internal static IReadOnlyList<SubtitlePlan> PlanSubtitles(SourceMediaInfo media, DeliveryMode mode, SourceSubtitleStream? burnIn = null)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        return media.Subtitles.Take(16).Select(stream =>
+        return media.Subtitles.Take(MaxSubtitles).Select(stream =>
         {
             var language = WebVttSubtitles.Bcp47(stream.Language);
             var baseName = SanitizeName(stream.Title) ?? WebVttSubtitles.LanguageName(stream.Language) ?? $"Subtitle {stream.Index}";
