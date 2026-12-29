@@ -196,7 +196,7 @@ public sealed class TranscodingBenchmarkService(
         var frames = 0L;
         var segmenter = new Fmp4Segmenter(
             spec.OutputDirectory, spec.InitFileName, timeline, spec.StartSegment, TranscodeSessionManager.TranscodeTolerance, dropPreRoll: false, spec.JobTag,
-            init => Fmp4.ParseInit(init), _ => { }, (_, _) => { },
+            init => Fmp4.ParseInit(init), _ => { }, (_, _) => { }, (_, _) => { },
             (seconds, written) =>
             {
                 frames = written;

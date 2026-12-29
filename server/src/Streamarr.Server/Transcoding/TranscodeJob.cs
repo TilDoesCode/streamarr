@@ -29,7 +29,6 @@ public sealed class TranscodeJob
         StartSegment = startSegment;
         Arguments = arguments;
         StartedAt = startedAt;
-        StartedAtUtc = startedAt.UtcDateTime;
         _front = startSegment;
     }
 
@@ -37,7 +36,6 @@ public sealed class TranscodeJob
     public int StartSegment { get; }
     public IReadOnlyList<string> Arguments { get; }
     public DateTimeOffset StartedAt { get; }
-    private DateTime StartedAtUtc { get; }
     public int ProcessId => _pid;
     public double Fps { get; private set; }
     public double Speed { get; private set; }
@@ -92,21 +90,13 @@ public sealed class TranscodeJob
     public int Front() => Math.Max(Volatile.Read(ref _resumeAt), ProducedFront());
 
     /// <summary>First segment index at or after <see cref="StartSegment"/> this run has not yet finished.</summary>
-    public int ProducedFront()
-    {
-        var front = Volatile.Read(ref _front);
-        while (ProducedByThisRun(front))
-            front++;
-        if (front > StartSegment && FirstSegmentAt is null)
-            FirstSegmentAt = new DateTimeOffset(File.GetLastWriteTimeUtc(Path.Combine(_directory, $"{StartSegment}.m4s")), TimeSpan.Zero);
-        Volatile.Write(ref _front, front);
-        return front;
-    }
+    public int ProducedFront() => Volatile.Read(ref _front);
 
-    public bool ProducedByThisRun(int segment)
+    internal void NoteProduced(int segment)
     {
-        var info = new FileInfo(Path.Combine(_directory, $"{segment}.m4s"));
-        return info.Exists && info.LastWriteTimeUtc >= StartedAtUtc.AddMilliseconds(-5);
+        FirstSegmentAt ??= DateTimeOffset.UtcNow;
+        if (segment == _front)
+            Volatile.Write(ref _front, segment + 1);
     }
 
     /// <summary>The segment being written right now, or the last one; null until the first has a fragment.</summary>
@@ -115,7 +105,7 @@ public sealed class TranscodeJob
     public bool InitReady()
     {
         var init = new FileInfo(Path.Combine(_directory, InitFileName));
-        return init.Exists && init.Length > 0 && (Open is not null || ProducedByThisRun(StartSegment) || HasExited);
+        return init.Exists && init.Length > 0 && (Open is not null || HasExited);
     }
 
     /// <summary>Ends the run for the throttle: no SIGSTOP, because on macOS a stopped child blocks every Process.Start of the server.</summary>

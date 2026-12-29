@@ -228,7 +228,7 @@ public sealed class TranscodeSession
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _producedBy = new();
 
-    internal void NoteProduced(int segment, string run) => _producedBy[segment] = run;
+    internal void NoteStored(int segment, string run) => _producedBy[segment] = run;
 
     /// <summary>Entity tag of a segment as one run wrote it: a segment produced again has the same timeline but maybe other bytes.</summary>
     internal string SegmentTag(int segment, string? run = null) => $"\"{run ?? _producedBy.GetValueOrDefault(segment, "0")}-{segment}\"";

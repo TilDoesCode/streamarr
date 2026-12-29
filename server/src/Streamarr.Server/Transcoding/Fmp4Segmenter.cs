@@ -14,6 +14,7 @@ public sealed class Fmp4Segmenter(
     string run,
     Func<byte[], Fmp4Init> adoptInit,
     Action<OpenSegment> segmentOpened,
+    Action<int, string> segmentStored,
     Action<int, int> segmentWritten,
     Action<double, long> progress,
     ILogger logger)
@@ -169,7 +170,16 @@ public sealed class Fmp4Segmenter(
         if (_open is not { } open)
             return;
         await _file!.DisposeAsync();
-        File.Move(open.Path, SegmentPath(open.Index), overwrite: true);
+        // A segment an earlier run stored stays: players may hold a part of it, and its neighbours were cut to fit.
+        if (File.Exists(SegmentPath(open.Index)))
+        {
+            File.Delete(open.Path);
+        }
+        else
+        {
+            File.Move(open.Path, SegmentPath(open.Index));
+            segmentStored(open.Index, run);
+        }
         (_open, _file) = (null, null);
         open.Complete();
         SegmentsWritten++;

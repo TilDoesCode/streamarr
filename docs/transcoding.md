@@ -220,7 +220,8 @@ no longer waits for detection: capability detection starts immediately at startu
   files with subtitle tracks even seek back to the last subtitle cue, up to 30 s), so a restarted
   run that copies the audio drops the packets before `N×L` with
   `-bsf:a noise=drop=lt(pts*tb\,N×L)` (ffmpeg ≥ 6), keeping the original timestamps.
-- **Stored segments are kept.** Segments of earlier runs stay valid until retention deletes them. A skip back to before
+- **Stored segments are kept.** A finished segment stays as it is until retention deletes it; a run that comes across it
+  drops its own copy, so the bytes behind a segment URL do not change under a player. A skip back to before
   the current run starts a run there; as soon as it reaches three or more stored segments it ends and the next run
   continues behind them (like a parked run, so it keeps its slot and is not counted in `restarts`). With WebVTT
   subtitles it first reads two segments on, because only then are the cues of what it wrote complete.

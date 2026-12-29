@@ -45,6 +45,7 @@ public sealed class Fmp4SegmenterTests(KeyframeFixture fixture) : IClassFixture<
             directory, spec.InitFileName, timeline, startSegment, 0.05, dropPreRoll: true, spec.JobTag,
             adopt ?? (init => Fmp4.ParseInit(init)),
             _ => { },
+            (_, _) => { },
             (start, segment) => written.Add((start, segment)),
             (_, _) => { },
             NullLogger.Instance);

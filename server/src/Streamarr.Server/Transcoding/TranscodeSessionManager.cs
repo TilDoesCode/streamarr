@@ -525,9 +525,10 @@ public sealed class TranscodeSessionManager(
             remux ? KeyframeTolerance(session) : TranscodeTolerance, dropPreRoll: remux, spec.JobTag,
             session.AdoptInit,
             open => job.Open = open,
+            session.NoteStored,
             (runStart, segment) =>
             {
-                session.NoteProduced(segment, spec.JobTag);
+                job.NoteProduced(segment);
                 if (remux)
                     session.CoverSubtitles(runStart, segment == last ? last : segment - 2);
             },
@@ -871,7 +872,6 @@ public sealed class TranscodeSessionManager(
     {
         if (session.FirstRunFirstSegmentAt is not null || session.Job is not { } job)
             return;
-        job.Front();
         session.FirstRunFirstSegmentAt = job.FirstSegmentAt;
     }
 

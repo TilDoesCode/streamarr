@@ -307,8 +307,7 @@ public sealed class RemuxIntegrationTests(RemuxServerFixture fixture, ITestOutpu
         Assert.Equal(1, (await AdminSessionAsync(created)).GetProperty("restarts").GetInt32());
         for (var i = first; i < first + 4; i++)
             await ReadAsync(i);
-        // Subtitle cues need the run to read two segments on, so it may write those again before it skips.
-        for (var i = first + (subtitles ? 3 : 1); i < first + 4; i++)
+        for (var i = first; i < first + 4; i++)
             Assert.True(before[i] == tags[i], $"segment {i} was produced again: {before[i]} -> {tags[i]}");
         for (var i = first - 1; i < count; i++)
             Assert.True(Math.Abs(spans[i].Start - spans[i - 1].End) < 0.05, $"segment {i} starts at {spans[i].Start:0.000}, the one before ends at {spans[i - 1].End:0.000}");
