@@ -24,6 +24,9 @@ public sealed class TranscodeSessionManager(
 {
     private const double SeekGapSeconds = 24;
 
+    /// <summary>A run skips stored segments when at least this many lie ahead of it; fewer are produced again faster than ffmpeg restarts.</summary>
+    private const int MinStoredSegmentsToSkip = 3;
+
     /// <summary>Another requester's request back into the replaced run's range waits until the current position was not requested for this long.</summary>
     internal static readonly TimeSpan ContendedWindow = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ContendedPoll = TimeSpan.FromMilliseconds(200);
@@ -193,8 +196,9 @@ public sealed class TranscodeSessionManager(
         return session;
     }
 
+    /// <summary>The finished segment file, or the segment ffmpeg is writing right now once it has something to serve.</summary>
     /// <param name="requester">Who asks (a player's playlist tag or its address); one requester's own seeks never wait for each other.</param>
-    public async Task<string> GetSegmentAsync(TranscodeSession session, int index, CancellationToken ct, string requester = "")
+    public async Task<(string Path, OpenSegment? Open)> GetSegmentAsync(TranscodeSession session, int index, CancellationToken ct, string requester = "")
     {
         if (index < 0 || index >= session.Timeline.Count)
             throw new TranscodeException("unknown_segment", "The segment is outside this rendition.", 404);
@@ -205,13 +209,19 @@ public sealed class TranscodeSessionManager(
 
         for (var attempt = 0; attempt < 4 && DateTimeOffset.UtcNow < deadline; attempt++)
         {
+            if (Growing(session, index) is { } growing && !File.Exists(path))
+            {
+                session.UseRun(requester);
+                return (path, growing);
+            }
             if (File.Exists(path))
             {
                 NoteFirstSegment(session);
                 if (session.Job is { } current && index >= current.StartSegment)
                     session.UseRun(requester);
+                await SkipStoredSegmentsAsync(session);
                 await ResumeParkedAsync(session);
-                return path;
+                return (path, null);
             }
 
             TranscodeJob? job;
@@ -221,7 +231,7 @@ public sealed class TranscodeSessionManager(
                 if (session.Closed)
                     throw new TranscodeException("session_closed", "The transcode session was closed.", 410);
                 if (File.Exists(path))
-                    return path;
+                    return (path, null);
                 job = await EnsureJobForSegmentLockedAsync(session, index, requester, ticket);
             }
             finally
@@ -235,13 +245,16 @@ public sealed class TranscodeSessionManager(
                 await Task.Delay(ContendedPoll, ct);
                 continue;
             }
-            if (await WaitForAsync(session, job, () => File.Exists(path), deadline, ct, requester))
-                return path;
+            if (await WaitForAsync(session, job, () => Growing(session, index) is not null || File.Exists(path), deadline, ct, requester))
+                return (path, File.Exists(path) ? null : Growing(session, index));
         }
         if (DateTimeOffset.UtcNow >= deadline)
             throw SegmentTimeout();
         throw new TranscodeException("segment_unavailable", "The segment could not be produced.", 503);
     }
+
+    private static OpenSegment? Growing(TranscodeSession session, int index)
+        => session.Job is { HasExited: false, Killed: false, Open: { Length: > 0 } open } && open.Index == index ? open : null;
 
     public async Task<byte[]> GetInitAsync(TranscodeSession session, CancellationToken ct)
     {
@@ -362,6 +375,10 @@ public sealed class TranscodeSessionManager(
                 {
                     await ParkAsync(session, job);
                 }
+                else
+                {
+                    await SkipStoredSegmentsAsync(session);
+                }
             }
             else
             {
@@ -379,6 +396,7 @@ public sealed class TranscodeSessionManager(
     /// <summary>The run serving <paramref name="index"/>, or null to wait (superseded by its own player, contended by another, or restart paced).</summary>
     private async Task<TranscodeJob?> EnsureJobForSegmentLockedAsync(TranscodeSession session, int index, string requester, long ticket)
     {
+        await SkipStoredSegmentsLockedAsync(session);
         var job = session.Job;
         var gap = Gap(session);
         if (job is not null && !job.HasExited && index >= job.StartSegment)
@@ -393,7 +411,8 @@ public sealed class TranscodeSessionManager(
             }
         }
 
-        if (job is not null && !(job.Parked && index == job.Front()))
+        var resumes = job is { Parked: true } && ContinuesAt(session, job.Front(), index);
+        if (job is not null && !resumes)
         {
             if (session.Superseded(requester, ticket, index, gap))
                 return null;
@@ -413,8 +432,12 @@ public sealed class TranscodeSessionManager(
             session.LastError = failed.ErrorSummary();
             throw new TranscodeException("transcode_failed", $"ffmpeg failed: {session.LastError}", 500);
         }
-        return await StartJobLockedAsync(session, index);
+        return await StartJobLockedAsync(session, resumes ? job!.Front() : index);
     }
+
+    /// <summary>True when a run from <paramref name="front"/> produces <paramref name="index"/> next: only stored segments (kept for their cues) lie between.</summary>
+    private static bool ContinuesAt(TranscodeSession session, int front, int index)
+        => index >= front && index - front <= 2 && Enumerable.Range(front, index - front).All(i => Stored(session, i));
 
     private async Task<TranscodeJob> StartJobLockedAsync(TranscodeSession session, int startSegment)
     {
@@ -452,10 +475,8 @@ public sealed class TranscodeSessionManager(
             VideoContinueSeconds = continuation?.Video,
             AudioContinueSeconds = continuation?.Audio,
         };
-        var job = remux
-            ? TranscodeJob.Start(options.Value.FfmpegPath, FfmpegArgumentBuilder.Build(spec), session.Directory, spec.JobTag, startSegment,
-                (running, stdout) => CreateSegmenter(session, spec, running).RunAsync(stdout, running.ExitedCleanlyAsync, CancellationToken.None))
-            : TranscodeJob.Start(options.Value.FfmpegPath, FfmpegArgumentBuilder.Build(spec), session.Directory, spec.JobTag, startSegment);
+        var job = TranscodeJob.Start(options.Value.FfmpegPath, FfmpegArgumentBuilder.Build(spec), session.Directory, spec.JobTag, startSegment,
+            (running, stdout) => CreateSegmenter(session, spec, running).RunAsync(stdout, running.ExitedCleanlyAsync, CancellationToken.None));
         session.Job = job;
         logger.LogDebug("Transcode {Handle} run {Run} started at segment {Segment}", session.Handle, spec.JobTag, startSegment);
         return job;
@@ -495,17 +516,33 @@ public sealed class TranscodeSessionManager(
         }
     }
 
-    private RemuxSegmenter CreateSegmenter(TranscodeSession session, FfmpegJobSpec spec, TranscodeJob job)
+    private Fmp4Segmenter CreateSegmenter(TranscodeSession session, FfmpegJobSpec spec, TranscodeJob job)
     {
-        var keyframes = OutputKeyframes(session);
-        var minGap = keyframes.Zip(keyframes.Skip(1), (a, b) => b - a).Where(g => g > 0).DefaultIfEmpty(1).Min();
+        var remux = session.Mode == DeliveryMode.Remux;
         var last = session.Timeline.Count - 1;
-        return new RemuxSegmenter(
-            session.Directory, spec.InitFileName, session.Timeline, spec.StartSegment, Math.Clamp(minGap * 0.4, 0.001, 0.05),
-            session.AdoptRemuxInit,
-            (runStart, segment) => session.CoverSubtitles(runStart, segment == last ? last : segment - 2),
+        return new Fmp4Segmenter(
+            session.Directory, spec.InitFileName, session.Timeline, spec.StartSegment,
+            remux ? KeyframeTolerance(session) : TranscodeTolerance, dropPreRoll: remux, spec.JobTag,
+            session.AdoptInit,
+            open => job.Open = open,
+            session.NoteStored,
+            (runStart, segment) =>
+            {
+                job.NoteProduced(segment);
+                if (remux)
+                    session.CoverSubtitles(runStart, segment == last ? last : segment - 2);
+            },
             job.ReportOutput,
             logger);
+    }
+
+    /// <summary>An encoder puts its keyframe within a frame of the segment grid.</summary>
+    internal const double TranscodeTolerance = 0.25;
+
+    private static double KeyframeTolerance(TranscodeSession session)
+    {
+        var keyframes = OutputKeyframes(session);
+        return Math.Clamp(keyframes.Zip(keyframes.Skip(1), (a, b) => b - a).Where(g => g > 0).DefaultIfEmpty(1).Min() * 0.4, 0.001, 0.05);
     }
 
     /// <summary>A restart begins one keyframe early: open-GOP leading pictures of the target keyframe keep their references, and the segmenter drops the pre-roll.</summary>
@@ -584,7 +621,7 @@ public sealed class TranscodeSessionManager(
     {
         if (session.Mode != DeliveryMode.Transcode || session.Subtitles.Count == 0 || session.Job is not { } job)
             return;
-        var last = job is { HasExited: true, Killed: false, ExitCode: 0 } ? session.Timeline.Count - 1 : job.Front() - 2;
+        var last = job is { HasExited: true, Killed: false, ExitCode: 0 } ? session.Timeline.Count - 1 : job.ProducedFront() - 2;
         session.CoverSubtitles(job.StartSegment, last);
     }
 
@@ -643,6 +680,58 @@ public sealed class TranscodeSessionManager(
             session.Gate.Release();
         }
     }
+
+    /// <summary>A run that reached segments an earlier run left on disk ends there and continues behind them, instead of producing them again.</summary>
+    private async Task SkipStoredSegmentsAsync(TranscodeSession session)
+    {
+        if (StoredSegmentsEnd(session) is null || !await session.Gate.WaitAsync(0))
+            return;
+        try
+        {
+            await SkipStoredSegmentsLockedAsync(session);
+        }
+        finally
+        {
+            session.Gate.Release();
+        }
+    }
+
+    private async Task SkipStoredSegmentsLockedAsync(TranscodeSession session)
+    {
+        if (session.Closed || session.Job is not { } job || StoredSegmentsEnd(session) is not { } end)
+            return;
+        CoverTranscodedSubtitles(session);
+        session.Reserve(TimeSpan.FromSeconds(settingsService.Current.JobIdleTimeoutSeconds));
+        await job.ParkAsync(end);
+        logger.LogDebug("Transcode {Handle} run {Run} reached stored segments at {Front} and continues at {End}",
+            session.Handle, job.Tag, job.ProducedFront(), end);
+    }
+
+    /// <summary>First segment behind the stored ones the live run is about to produce again, or null when it should go on.</summary>
+    private static int? StoredSegmentsEnd(TranscodeSession session)
+    {
+        if (session.Job is not { HasExited: false } job)
+            return null;
+        var front = job.ProducedFront();
+        if (front == job.StartSegment || !Stored(session, front))
+            return null;
+        CoverTranscodedSubtitles(session);
+        // The cues of the last two segments are only complete once the run read past them.
+        for (var i = job.StartSegment; i < front; i++)
+        {
+            if (!CuesComplete(session, i))
+                return null;
+        }
+        var end = front;
+        while (end < session.Timeline.Count && Stored(session, end) && CuesComplete(session, end))
+            end++;
+        return end - front >= MinStoredSegmentsToSkip ? end : null;
+    }
+
+    private static bool Stored(TranscodeSession session, int segment)
+        => segment < session.Timeline.Count && File.Exists(session.SegmentPath(segment));
+
+    private static bool CuesComplete(TranscodeSession session, int segment) => session.Subtitles.Count == 0 || session.SubtitlesCovered(segment);
 
     /// <summary>Starts a new run at the parked run's front once the player is within half the throttle buffer of it.</summary>
     private async Task ResumeParkedAsync(TranscodeSession session)
@@ -783,7 +872,6 @@ public sealed class TranscodeSessionManager(
     {
         if (session.FirstRunFirstSegmentAt is not null || session.Job is not { } job)
             return;
-        job.Front();
         session.FirstRunFirstSegmentAt = job.FirstSegmentAt;
     }
 

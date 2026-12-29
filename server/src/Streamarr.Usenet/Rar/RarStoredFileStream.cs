@@ -24,6 +24,17 @@ public sealed class RarStoredFileStream : FastReadOnlyStream
     private Stream? _currentPartStream;
     private bool _disposed;
 
+    /// <summary>A reader this close to the end of a volume gets the next volume opened ahead, so the border costs no round trips.</summary>
+    internal const long NextPartLeadBytes = 16L * 1024 * 1024;
+
+    /// <summary>Bytes read in one go before the next volume is worth opening; a probing open reads less.</summary>
+    internal const long NextPartMinReadBytes = 1024 * 1024;
+
+    private readonly CancellationTokenSource _lifetime = new();
+    private long _readSinceSeek;
+    private int _nextPartIndex = -1;
+    private Task<Stream>? _nextPart;
+
     // Last raw ciphertext run read from the current slice (previous block + cipher blocks).
     // Sequential encrypted reads take their CBC previous-block from here instead of seeking
     // the underlying NzbFileStream backwards — a backward seek tears down its entire
@@ -92,6 +103,8 @@ public sealed class RarStoredFileStream : FastReadOnlyStream
         if (absoluteOffset < 0)
             throw new IOException("Cannot seek before the beginning of the stream.");
 
+        if (absoluteOffset != _position)
+            _readSinceSeek = 0;
         _position = absoluteOffset;
         return _position;
     }
@@ -108,14 +121,14 @@ public sealed class RarStoredFileStream : FastReadOnlyStream
         if (slice.Crypto is null)
         {
             var read = await ReadPlainAsync(slice, buffer, cancellationToken).ConfigureAwait(false);
-            _position += read;
+            Advance(sliceIndex, read);
             return read;
         }
 
         var decrypted = await ReadEncryptedAsync(slice, buffer.Length, cancellationToken).ConfigureAwait(false);
         if (decrypted.Length == 0) return 0;
         decrypted.CopyTo(buffer);
-        _position += decrypted.Length;
+        Advance(sliceIndex, decrypted.Length);
         return decrypted.Length;
     }
 
@@ -257,7 +270,8 @@ public sealed class RarStoredFileStream : FastReadOnlyStream
             if (_currentPartStream != null)
                 await _currentPartStream.DisposeAsync().ConfigureAwait(false);
             _currentPartStream = null; // don't hold a stale reference if openPart throws
-            _currentPartStream = await _openPart(slice.PartIndex, ct).ConfigureAwait(false);
+            _currentPartStream = await TakeNextPartAsync(slice.PartIndex, ct).ConfigureAwait(false)
+                                 ?? await _openPart(slice.PartIndex, ct).ConfigureAwait(false);
             _currentPartIndex = slice.PartIndex;
         }
 
@@ -265,6 +279,76 @@ public sealed class RarStoredFileStream : FastReadOnlyStream
         var rawOffset = slice.ByteRangeWithinPart.StartInclusive + offsetWithinSlice;
         if (_currentPartStream.Position != rawOffset)
             _currentPartStream.Seek(rawOffset, SeekOrigin.Begin);
+    }
+
+    private void Advance(int sliceIndex, int read)
+    {
+        _position += read;
+        _readSinceSeek += read;
+        if (_readSinceSeek < NextPartMinReadBytes
+            || sliceIndex + 1 >= _file.Slices.Count
+            || _file.Slices[sliceIndex].ByteRangeWithinFile.EndExclusive - _position > NextPartLeadBytes)
+            return;
+        var next = _file.Slices[sliceIndex + 1];
+        if (next.PartIndex == _nextPartIndex || next.PartIndex == _currentPartIndex)
+            return;
+        DropNextPart();
+        _nextPartIndex = next.PartIndex;
+        _nextPart = OpenAsync(next, _lifetime.Token);
+
+        async Task<Stream> OpenAsync(RarStoredFileSlice slice, CancellationToken ct)
+        {
+            var stream = await _openPart(slice.PartIndex, ct).ConfigureAwait(false);
+            try
+            {
+                stream.Seek(slice.ByteRangeWithinPart.StartInclusive, SeekOrigin.Begin);
+                if (stream is NzbFileStream file)
+                    await file.PrepareAsync(ct).ConfigureAwait(false);
+                return stream;
+            }
+            catch
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+        }
+    }
+
+    /// <summary>The volume opened ahead, or null when it is another one or could not be opened (the read then reports why).</summary>
+    private async ValueTask<Stream?> TakeNextPartAsync(int partIndex, CancellationToken ct)
+    {
+        if (_nextPart is not { } opened || _nextPartIndex != partIndex)
+            return null;
+        try
+        {
+            var stream = await opened.WaitAsync(ct).ConfigureAwait(false);
+            (_nextPart, _nextPartIndex) = (null, -1);
+            return stream;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            (_nextPart, _nextPartIndex) = (null, -1);
+            return null;
+        }
+    }
+
+    private void DropNextPart()
+    {
+        if (_nextPart is { } unused)
+            _ = DisposeWhenOpenedAsync(unused);
+        (_nextPart, _nextPartIndex) = (null, -1);
+
+        static async Task DisposeWhenOpenedAsync(Task<Stream> opened)
+        {
+            try
+            {
+                await (await opened.ConfigureAwait(false)).DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // it never opened; the volume's own reader reports a real failure
+            }
+        }
     }
 
     private int FindSliceIndex(long position)
@@ -286,7 +370,12 @@ public sealed class RarStoredFileStream : FastReadOnlyStream
     protected override void Dispose(bool disposing)
     {
         if (_disposed) return;
-        if (disposing) _currentPartStream?.Dispose();
+        if (disposing)
+        {
+            _lifetime.Cancel();
+            DropNextPart();
+            _currentPartStream?.Dispose();
+        }
         _disposed = true;
         base.Dispose(disposing);
     }
@@ -294,6 +383,8 @@ public sealed class RarStoredFileStream : FastReadOnlyStream
     public override async ValueTask DisposeAsync()
     {
         if (_disposed) return;
+        await _lifetime.CancelAsync().ConfigureAwait(false);
+        DropNextPart();
         if (_currentPartStream != null)
             await _currentPartStream.DisposeAsync().ConfigureAwait(false);
         _disposed = true;

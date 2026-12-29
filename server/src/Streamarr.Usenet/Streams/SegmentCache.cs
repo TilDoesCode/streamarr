@@ -4,11 +4,19 @@ namespace Streamarr.Usenet.Streams;
 
 /// <summary>
 /// Process-wide, size-bounded LRU cache for fully decoded NNTP articles. Concurrent
-/// callers requesting the same message-id share one download.
+/// callers requesting the same message-id share one download. Articles that are read
+/// again and again (container header and index, which every ffmpeg start needs) get an
+/// eighth of the capacity to themselves, so playback does not wash them out.
 /// </summary>
 public sealed class SegmentCache : IDisposable
 {
-    private sealed record Entry(byte[] Bytes, LinkedListNode<string> LruNode);
+    private sealed record Entry(byte[] Bytes, LinkedListNode<string> LruNode)
+    {
+        public int Hits { get; set; }
+        public bool Kept { get; set; }
+    }
+
+    private const int HitsToKeep = 2;
 
     private readonly object _sync = new();
     private readonly long _capacityBytes;
@@ -16,6 +24,8 @@ public sealed class SegmentCache : IDisposable
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<byte[]>> _inFlight = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _lru = new();
+    private readonly LinkedList<string> _kept = new();
+    private long _keptBytes;
     private long _sizeBytes;
     private bool _disposed;
 
@@ -58,8 +68,7 @@ public sealed class SegmentCache : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             if (_entries.ContainsKey(key))
                 return;
-            while (_sizeBytes > _capacityBytes - bytes.LongLength && _lru.First is { } oldest)
-                Remove(oldest.Value);
+            MakeRoom(bytes.LongLength);
             var node = _lru.AddLast(key);
             _entries.Add(key, new Entry(bytes, node));
             _sizeBytes += bytes.LongLength;
@@ -155,8 +164,7 @@ public sealed class SegmentCache : IDisposable
                 || _entries.ContainsKey(key))
                 return;
 
-            while (_sizeBytes > _capacityBytes - bytes.LongLength && _lru.First is { } oldest)
-                Remove(oldest.Value);
+            MakeRoom(bytes.LongLength);
 
             var node = _lru.AddLast(key);
             _entries.Add(key, new Entry(bytes, node));
@@ -166,15 +174,41 @@ public sealed class SegmentCache : IDisposable
 
     private void Touch(Entry entry)
     {
-        _lru.Remove(entry.LruNode);
-        _lru.AddLast(entry.LruNode);
+        Unlink(entry);
+        entry.Hits++;
+        Link(entry, keep: entry.Hits >= HitsToKeep && entry.Bytes.LongLength <= _capacityBytes / 8);
+        while (_keptBytes > _capacityBytes / 8 && _kept.First is { } oldest)
+        {
+            var released = _entries[oldest.Value];
+            Unlink(released);
+            released.Hits = 0;
+            Link(released, keep: false);
+        }
     }
 
-    private void Remove(string key)
+    private void Link(Entry entry, bool keep)
     {
-        if (!_entries.Remove(key, out var entry)) return;
-        _lru.Remove(entry.LruNode);
-        _sizeBytes -= entry.Bytes.LongLength;
+        entry.Kept = keep;
+        (keep ? _kept : _lru).AddLast(entry.LruNode);
+        if (keep)
+            _keptBytes += entry.Bytes.LongLength;
+    }
+
+    private void Unlink(Entry entry)
+    {
+        (entry.Kept ? _kept : _lru).Remove(entry.LruNode);
+        if (entry.Kept)
+            _keptBytes -= entry.Bytes.LongLength;
+    }
+
+    private void MakeRoom(long bytes)
+    {
+        while (_sizeBytes > _capacityBytes - bytes && (_lru.First ?? _kept.First) is { } oldest)
+        {
+            _entries.Remove(oldest.Value, out var entry);
+            Unlink(entry!);
+            _sizeBytes -= entry!.Bytes.LongLength;
+        }
     }
 
     public void Dispose()
@@ -186,6 +220,8 @@ public sealed class SegmentCache : IDisposable
             _entries.Clear();
             _inFlight.Clear();
             _lru.Clear();
+            _kept.Clear();
+            _keptBytes = 0;
             _sizeBytes = 0;
         }
 

@@ -89,6 +89,7 @@ public sealed class StreamarrOptionsValidator : IValidateOptions<StreamarrOption
         Range(o.ViewerPlaybackHeartbeatSeconds, 15, 3600, nameof(o.ViewerPlaybackHeartbeatSeconds));
         Range(o.ViewerPlaybackIdleSeconds, 60, 24 * 3600, nameof(o.ViewerPlaybackIdleSeconds));
         Range(o.ArticleReadAheadCount, 1, 100, nameof(o.ArticleReadAheadCount));
+        Range(o.ArticleMaxReadAheadCount, 1, 100, nameof(o.ArticleMaxReadAheadCount));
         Range(o.ArticleStartupReadAheadCount, 1, 100, nameof(o.ArticleStartupReadAheadCount));
         Range(o.ArticleStartupReadAheadSegments, 1, 100, nameof(o.ArticleStartupReadAheadSegments));
         Range(o.ArticleDownloadRetryCount, 0, 10, nameof(o.ArticleDownloadRetryCount));

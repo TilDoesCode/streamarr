@@ -156,6 +156,9 @@ public sealed class StreamarrOptions
     /// <summary>Number of leading articles that use the larger startup window.</summary>
     public int ArticleStartupReadAheadSegments { get; set; } = 8;
 
+    /// <summary>Largest read-ahead window of a stream whose reader outruns the provider, e.g. after a seek (at most 3/5 of the connection budget).</summary>
+    public int ArticleMaxReadAheadCount { get; set; } = 12;
+
     /// <summary>Retries after a decoded article transfer or validation failure.</summary>
     public int ArticleDownloadRetryCount { get; set; } = 2;
 

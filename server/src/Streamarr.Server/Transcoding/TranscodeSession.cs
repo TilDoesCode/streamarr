@@ -206,8 +206,8 @@ public sealed class TranscodeSession
         }
     }
 
-    /// <summary>The first remux run's init becomes the served one; later runs align their decode times to its edit lists.</summary>
-    internal Fmp4Init AdoptRemuxInit(byte[] init)
+    /// <summary>The first run's init becomes the served one; later runs align their decode times to its edit lists.</summary>
+    internal Fmp4Init AdoptInit(byte[] init)
     {
         lock (_initLock)
         {
@@ -225,6 +225,13 @@ public sealed class TranscodeSession
         lock (_subtitleCovered)
             return segment >= 0 && segment < _subtitleCovered.Length && _subtitleCovered[segment];
     }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, string> _producedBy = new();
+
+    internal void NoteStored(int segment, string run) => _producedBy[segment] = run;
+
+    /// <summary>Entity tag of a segment as one run wrote it: a segment produced again has the same timeline but maybe other bytes.</summary>
+    internal string SegmentTag(int segment, string? run = null) => $"\"{run ?? _producedBy.GetValueOrDefault(segment, "0")}-{segment}\"";
 
     public string SegmentPath(int index) => Path.Combine(Directory, $"{index}.m4s");
 

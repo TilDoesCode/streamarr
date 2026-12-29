@@ -217,7 +217,7 @@ public sealed class AudioRenditionTests
     }
 
     [Theory]
-    [InlineData(FfmpegArgumentBuilder.RemuxMovFlags)]
+    [InlineData(FfmpegArgumentBuilder.MovFlags)]
     [InlineData("+frag_keyframe+empty_moov+default_base_moof+delay_moov")]
     public async Task Split_ServesEachTrackAlone_WithTheSameFragments(string movFlags)
     {
@@ -299,7 +299,7 @@ public sealed class AudioRenditionTests
                 "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=24:duration=4", "-f", "lavfi", "-i", "sine=duration=4",
                 "-f", "lavfi", "-i", "sine=frequency=550:duration=4", "-map", "0", "-map", "1", "-map", "2",
                 "-c:v", "libx264", "-preset", "ultrafast", "-g", "48", "-c:a", "aac",
-                "-movflags", FfmpegArgumentBuilder.RemuxMovFlags, "-f", "mp4", source);
+                "-movflags", FfmpegArgumentBuilder.MovFlags, "-f", "mp4", source);
             var bytes = await File.ReadAllBytesAsync(source);
             var firstMoof = IndexOf(bytes, "moof"u8) - 4;
             var init = bytes[..firstMoof];

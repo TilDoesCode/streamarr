@@ -5,8 +5,8 @@ using static Streamarr.Server.Tests.Transcoding.TranscodeTestData;
 
 namespace Streamarr.Server.Tests.Transcoding;
 
-/// <summary>Feeds the real remux argv's stdout through <see cref="RemuxSegmenter"/>, like a session does.</summary>
-public sealed class RemuxSegmenterTests(KeyframeFixture fixture) : IClassFixture<KeyframeFixture>
+/// <summary>Feeds the real remux argv's stdout through <see cref="Fmp4Segmenter"/>, like a session does.</summary>
+public sealed class Fmp4SegmenterTests(KeyframeFixture fixture) : IClassFixture<KeyframeFixture>
 {
     private sealed record Run(SourceMediaInfo Media, TranscodePlan Plan, SegmentTimeline Timeline, string Directory, List<(int Start, int Segment)> Written);
 
@@ -41,9 +41,11 @@ public sealed class RemuxSegmenterTests(KeyframeFixture fixture) : IClassFixture
         using var process = Process.Start(psi)!;
         var stderr = process.StandardError.ReadToEndAsync();
         var written = new List<(int, int)>();
-        var segmenter = new RemuxSegmenter(
-            directory, spec.InitFileName, timeline, startSegment, 0.05,
+        var segmenter = new Fmp4Segmenter(
+            directory, spec.InitFileName, timeline, startSegment, 0.05, dropPreRoll: true, spec.JobTag,
             adopt ?? (init => Fmp4.ParseInit(init)),
+            _ => { },
+            (_, _) => { },
             (start, segment) => written.Add((start, segment)),
             (_, _) => { },
             NullLogger.Instance);
@@ -87,6 +89,7 @@ public sealed class RemuxSegmenterTests(KeyframeFixture fixture) : IClassFixture
                 foreach (var file in new[] { "init-1.mp4" }.Concat(Enumerable.Range(0, run.Timeline.Count).Select(i => $"{i}.m4s")))
                     await output.WriteAsync(await File.ReadAllBytesAsync(Path.Combine(run.Directory, file)));
             }
+            Assert.Equal(40 * 24, Enumerable.Range(0, run.Timeline.Count).Sum(i => Video(run, i).Single().Samples));
             var probe = await KeyframeFixture.RunAsync("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,channels:format=duration", "-of", "csv=p=0", joined);
             Assert.Contains("h264", probe);
             Assert.Contains("aac", probe);
@@ -97,6 +100,50 @@ public sealed class RemuxSegmenterTests(KeyframeFixture fixture) : IClassFixture
         {
             Directory.Delete(run.Directory, true);
         }
+    }
+
+    [Fact]
+    public async Task EverySegment_InterleavesItsAudioAndVideo_InShortFragments()
+    {
+        var run = await RemuxAsync(0);
+        try
+        {
+            var init = Fmp4.ParseInit(File.ReadAllBytes(Path.Combine(run.Directory, "init-1.mp4")));
+            for (var i = 0; i < run.Timeline.Count; i++)
+            {
+                var fragments = Fmp4.ParseSegment(File.ReadAllBytes(Path.Combine(run.Directory, $"{i}.m4s")), init).Fragments;
+                double Seconds(Fmp4Track track, int count) => fragments.Take(count).Where(f => f.TrackId == track.TrackId).Sum(f => (double)f.Duration / track.Timescale);
+                // Three fragments (two trafs each) are enough for a second of both tracks.
+                Assert.True(Seconds(init.Video!, 6) >= 1, $"segment {i}: {Seconds(init.Video!, 6)} s of video in its first three fragments");
+                Assert.True(Seconds(init.Audio!, 6) >= 1, $"segment {i}: {Seconds(init.Audio!, 6)} s of audio in its first three fragments");
+                Assert.All(fragments, f => Assert.True(f.Duration / (double)init.Tracks.Single(t => t.TrackId == f.TrackId).Timescale <= 0.6));
+            }
+        }
+        finally
+        {
+            Directory.Delete(run.Directory, true);
+        }
+    }
+
+    [Fact]
+    public async Task AnOpenSegment_ReportsItsFragments_ThenItsEnd_OrThatTheRunBrokeOff()
+    {
+        var open = new OpenSegment(3, "3.m4s.tmp");
+        var first = open.WaitBeyondAsync(0, CancellationToken.None);
+        Assert.False(first.IsCompleted);
+        open.Append(100);
+        Assert.Equal(100, await first);
+        var next = open.WaitBeyondAsync(100, CancellationToken.None);
+        Assert.False(next.IsCompleted);
+        open.Complete();
+        Assert.Null(await next);
+        Assert.Equal(100, await open.WaitBeyondAsync(0, CancellationToken.None));
+
+        var broken = new OpenSegment(4, "4.m4s.tmp");
+        broken.Append(10);
+        broken.Abandon();
+        Assert.Equal(10, await broken.WaitBeyondAsync(0, CancellationToken.None));
+        await Assert.ThrowsAsync<IOException>(() => broken.WaitBeyondAsync(10, CancellationToken.None));
     }
 
     [Fact]

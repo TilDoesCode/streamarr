@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 
 namespace Streamarr.Server.Transcoding;
 
@@ -15,6 +14,7 @@ public sealed class TranscodeJob
     private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource<int> _processExit = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _front;
+    private int _resumeAt;
     private TimeSpan _cpu;
     private int _parked;
     private int _killed;
@@ -29,7 +29,6 @@ public sealed class TranscodeJob
         StartSegment = startSegment;
         Arguments = arguments;
         StartedAt = startedAt;
-        StartedAtUtc = startedAt.UtcDateTime;
         _front = startSegment;
     }
 
@@ -37,7 +36,6 @@ public sealed class TranscodeJob
     public int StartSegment { get; }
     public IReadOnlyList<string> Arguments { get; }
     public DateTimeOffset StartedAt { get; }
-    private DateTime StartedAtUtc { get; }
     public int ProcessId => _pid;
     public double Fps { get; private set; }
     public double Speed { get; private set; }
@@ -53,19 +51,19 @@ public sealed class TranscodeJob
     public Task Exited => _exited.Task;
     public string InitFileName => $"init-{Tag}.mp4";
 
-    /// <summary>Set when the stdout consumer (the remux segmenter) failed; the run then counts as failed even though it was killed.</summary>
+    /// <summary>Set when the stdout consumer (the segmenter) failed; the run then counts as failed even though it was killed.</summary>
     public string? OutputError { get; private set; }
 
     public bool Failed => HasExited && ((!Killed && ExitCode is not 0) || OutputError is not null);
 
-    /// <summary>Starts ffmpeg; with <paramref name="outputConsumer"/> stdout carries media for it instead of <c>-progress</c> lines.</summary>
+    /// <summary>Starts ffmpeg; <paramref name="outputConsumer"/> reads the media from its stdout.</summary>
     public static TranscodeJob Start(
         string ffmpegPath,
         IReadOnlyList<string> arguments,
         string directory,
         string tag,
         int startSegment,
-        Func<TranscodeJob, Stream, Task>? outputConsumer = null)
+        Func<TranscodeJob, Stream, Task> outputConsumer)
     {
         var psi = new ProcessStartInfo(ffmpegPath)
         {
@@ -83,39 +81,39 @@ public sealed class TranscodeJob
         var job = new TranscodeJob(process, directory, tag, startSegment, TranscodeRedaction.RedactArguments(arguments), DateTimeOffset.UtcNow);
         process.Start();
         job._pid = process.Id;
-        job._pumps = Task.WhenAll(outputConsumer is null ? job.PumpProgressAsync() : job.ConsumeOutputAsync(outputConsumer), job.PumpLogAsync());
+        job._pumps = Task.WhenAll(job.ConsumeOutputAsync(outputConsumer), job.PumpLogAsync());
         _ = job.WatchExitAsync();
         return job;
     }
 
+    /// <summary>Where the work continues: the first segment this run has not finished, or behind the stored segments it was parked for.</summary>
+    public int Front() => Math.Max(Volatile.Read(ref _resumeAt), ProducedFront());
+
     /// <summary>First segment index at or after <see cref="StartSegment"/> this run has not yet finished.</summary>
-    public int Front()
+    public int ProducedFront() => Volatile.Read(ref _front);
+
+    internal void NoteProduced(int segment)
     {
-        var front = Volatile.Read(ref _front);
-        while (ProducedByThisRun(front))
-            front++;
-        if (front > StartSegment && FirstSegmentAt is null)
-            FirstSegmentAt = new DateTimeOffset(File.GetLastWriteTimeUtc(Path.Combine(_directory, $"{StartSegment}.m4s")), TimeSpan.Zero);
-        Volatile.Write(ref _front, front);
-        return front;
+        FirstSegmentAt ??= DateTimeOffset.UtcNow;
+        if (segment == _front)
+            Volatile.Write(ref _front, segment + 1);
     }
 
-    public bool ProducedByThisRun(int segment)
-    {
-        var info = new FileInfo(Path.Combine(_directory, $"{segment}.m4s"));
-        return info.Exists && info.LastWriteTimeUtc >= StartedAtUtc.AddMilliseconds(-5);
-    }
+    /// <summary>The segment being written right now, or the last one; null until the first has a fragment.</summary>
+    public OpenSegment? Open { get; internal set; }
 
     public bool InitReady()
     {
         var init = new FileInfo(Path.Combine(_directory, InitFileName));
-        return init.Exists && init.Length > 0 && (ProducedByThisRun(StartSegment) || HasExited);
+        return init.Exists && init.Length > 0 && (Open is not null || HasExited);
     }
 
     /// <summary>Ends the run for the throttle: no SIGSTOP, because on macOS a stopped child blocks every Process.Start of the server.</summary>
-    public async Task ParkAsync()
+    /// <param name="resumeAt">Continue there instead of at the run's own front.</param>
+    public async Task ParkAsync(int resumeAt = 0)
     {
         await KillAsync();
+        Volatile.Write(ref _resumeAt, resumeAt);
         Volatile.Write(ref _parked, 1);
     }
 
@@ -173,37 +171,6 @@ public sealed class TranscodeJob
         return tail.Count == 0 ? $"ffmpeg exited with code {ExitCode}." : string.Join('\n', tail);
     }
 
-    private async Task PumpProgressAsync()
-    {
-        try
-        {
-            string? line;
-            while ((line = await _process.StandardOutput.ReadLineAsync()) is not null)
-            {
-                var separator = line.IndexOf('=');
-                if (separator <= 0)
-                    continue;
-                var key = line[..separator];
-                var value = line[(separator + 1)..].Trim();
-                switch (key)
-                {
-                    case "fps" when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var fps):
-                        Fps = fps;
-                        break;
-                    case "frame" when long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var frame):
-                        Frames = frame;
-                        break;
-                    case "speed" when double.TryParse(value.TrimEnd('x'), NumberStyles.Float, CultureInfo.InvariantCulture, out var speed):
-                        Speed = speed;
-                        break;
-                }
-            }
-        }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
-        {
-        }
-    }
-
     private async Task ConsumeOutputAsync(Func<TranscodeJob, Stream, Task> consumer)
     {
         try
@@ -216,7 +183,7 @@ public sealed class TranscodeJob
                 return;
             OutputError = e.Message;
             lock (_logLock)
-                _log.Enqueue($"[remux] {TranscodeRedaction.Redact(e.Message)}");
+                _log.Enqueue($"[segmenter] {TranscodeRedaction.Redact(e.Message)}");
             Interlocked.Exchange(ref _killed, 1);
             ProcessRunner.Kill(_process);
         }

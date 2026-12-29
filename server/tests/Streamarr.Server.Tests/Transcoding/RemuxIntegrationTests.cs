@@ -269,6 +269,50 @@ public sealed class RemuxIntegrationTests(RemuxServerFixture fixture, ITestOutpu
         }
     }
 
+    /// <summary>A skip back from the start of a run fills the hole before it and then continues behind the segments that already exist.</summary>
+    [Theory]
+    [InlineData("remux", false)]
+    [InlineData("remux", true)]
+    [InlineData("transcode", false)]
+    [InlineData("transcode", true)]
+    public async Task ASkipBackBeforeTheRun_FillsTheHole_AndKeepsTheSegmentsBehindIt(string mode, bool subtitles)
+    {
+        await ConfigureAsync(new { throttleBufferSeconds = 30, encoderPreset = "medium", threads = 1 });
+        var created = await CreateAsync(subtitles ? RemuxServerFixture.H264Mkv : RemuxServerFixture.H264NoSubtitles, new { mode, startPositionSeconds = 40, maxHeight = mode == "transcode" ? 360 : (int?)null });
+        using var raw = fixture.CreateClient(authenticated: false);
+        var init = Fmp4.ParseInit(await raw.GetByteArrayAsync($"{BasePath(created)}/init.mp4"));
+        var count = created.GetProperty("segmentCount").GetInt32();
+        var first = (await AdminSessionAsync(created)).GetProperty("job").GetProperty("startSegment").GetInt32();
+        var tags = new string?[count];
+        var spans = new (double Start, double End)[count];
+        async Task ReadAsync(int segment)
+        {
+            using var response = await raw.GetAsync($"{BasePath(created)}/{segment}.m4s");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            tags[segment] = response.Headers.ETag!.Tag;
+            var video = Fmp4.ParseSegment(await response.Content.ReadAsByteArrayAsync(), init).Timings(init).Single(t => t.Handler == "vide");
+            spans[segment] = (video.DecodeStartSeconds, video.DecodeStartSeconds + video.DurationSeconds);
+        }
+
+        for (var i = first; i < first + 5; i++)
+            await ReadAsync(i);
+        var before = tags.ToArray();
+        for (var i = first - 2; i < count; i++)
+        {
+            await ReadAsync(i);
+            if (subtitles)
+                await raw.GetStringAsync($"{BasePath(created)}/subtitles/{created.GetProperty("plan").GetProperty("subtitles")[0].GetProperty("index").GetInt32()}/{i}.vtt");
+        }
+
+        Assert.Equal(1, (await AdminSessionAsync(created)).GetProperty("restarts").GetInt32());
+        for (var i = first; i < first + 4; i++)
+            await ReadAsync(i);
+        for (var i = first; i < first + 4; i++)
+            Assert.True(before[i] == tags[i], $"segment {i} was produced again: {before[i]} -> {tags[i]}");
+        for (var i = first - 1; i < count; i++)
+            Assert.True(Math.Abs(spans[i].Start - spans[i - 1].End) < 0.05, $"segment {i} starts at {spans[i].Start:0.000}, the one before ends at {spans[i - 1].End:0.000}");
+    }
+
     [Fact]
     public async Task HevcMain10Hdr10_IsTaggedHvc1_SignalsPq_KeepsColour_AndDecodesAcrossSeeks()
     {
@@ -468,7 +512,9 @@ public sealed class RemuxIntegrationTests(RemuxServerFixture fixture, ITestOutpu
 
         var sessions = fixture.GetRequiredService<TranscodeSessionManager>();
         Assert.True(sessions.TryGet(basePath[(basePath.LastIndexOf('/') + 1)..], out var session));
-        var path = await sessions.GetSegmentAsync(session, 0, CancellationToken.None);
+        // The first answer may have been streamed while the segment grew; only the finished file can be damaged.
+        await raw.GetAsync($"{basePath}/1.m4s");
+        var (path, _) = await sessions.GetSegmentAsync(session, 0, CancellationToken.None);
         var bytes = await File.ReadAllBytesAsync(path);
         await File.WriteAllBytesAsync(path, bytes[..(FindBox(bytes, "moof") + 40)]);
 

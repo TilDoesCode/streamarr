@@ -7,6 +7,7 @@ public sealed class RemuxServerFixture : TranscodingServerFixture
 {
     public const string RemuxWorkId = "tmdb-movie-4343";
     public const string H264Mkv = "rel-remux-h264-mkv";
+    public const string H264NoSubtitles = "rel-remux-h264-no-subtitles";
     public const string H264Mp4 = "rel-remux-h264-mp4";
     public const string NoCuesMkv = "rel-remux-nocues-mkv";
     public const string HevcHdr = "rel-remux-hevc-hdr10";
@@ -49,6 +50,8 @@ public sealed class RemuxServerFixture : TranscodingServerFixture
             "-metadata:s:a:0", "language=eng", "-metadata:s:s:0", "language=eng", "-metadata:s:s:0", "title=English",
             "-metadata:s:s:1", "language=ger", "-metadata:s:s:1", "title=Deutsch", mkv);
         await KeyframeFixture.FfmpegAsync("-i", mkv, "-map", "0:v", "-map", "0:a", "-c", "copy", mp4);
+        var plain = Path.Combine(directory, "plain.mkv");
+        await KeyframeFixture.FfmpegAsync("-i", mkv, "-map", "0:v", "-map", "0:a", "-c", "copy", plain);
         await File.WriteAllBytesAsync(noCues, WithoutCuesPointer(await File.ReadAllBytesAsync(mkv)));
         await KeyframeFixture.FfmpegAsync(
             "-f", "lavfi", "-i", $"testsrc2=size=640x360:rate=24:duration={HevcSeconds}",
@@ -93,6 +96,7 @@ public sealed class RemuxServerFixture : TranscodingServerFixture
         return
         [
             new(H264Mkv, RemuxWorkId, "Remux.Source.2024.1080p.WEB-DL.DDP5.1.H.264.mkv", await File.ReadAllBytesAsync(mkv)),
+            new(H264NoSubtitles, RemuxWorkId, "Remux.Source.2024.1080p.WEB-DL.DDP5.1.H.264-PLAIN.mkv", await File.ReadAllBytesAsync(plain)),
             new(H264Mp4, RemuxWorkId, "Remux.Source.2024.1080p.WEB-DL.DDP5.1.H.264.mp4", await File.ReadAllBytesAsync(mp4)),
             new(NoCuesMkv, RemuxWorkId, "Remux.Source.2024.1080p.WEB-DL.DDP5.1.H.264-NOCUES.mkv", await File.ReadAllBytesAsync(noCues)),
             new(HevcHdr, RemuxWorkId, "Remux.Source.2024.2160p.UHD.BluRay.DD5.1.HDR10.x265.mkv", await File.ReadAllBytesAsync(hevc)),

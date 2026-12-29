@@ -36,6 +36,9 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
     private readonly int _startupReadAhead;
     private readonly int _startupReadAheadSegments;
     private readonly bool _onDemand;
+    private readonly int _maxReadAhead;
+    private int _grownReadAhead;
+    private bool _anySegmentRead;
     private int _queuedTasks;
     private int _nextSegmentIndex;
     private Stream? _stream;
@@ -58,7 +61,8 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
         SegmentMetadataCache? segmentMetadata = null,
         Action<SegmentTransferEvent>? onTransfer = null,
         int transientRetryCount = 0,
-        Func<int, TimeSpan>? transientRetryDelay = null
+        Func<int, TimeSpan>? transientRetryDelay = null,
+        int maxArticleBufferSize = 0
     )
     {
         return articleBufferSize == 0
@@ -86,7 +90,8 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
                 segmentMetadata,
                 onTransfer,
                 transientRetryCount,
-                transientRetryDelay);
+                transientRetryDelay,
+                maxArticleBufferSize);
     }
 
     private MultiSegmentStream
@@ -106,7 +111,8 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
         SegmentMetadataCache? segmentMetadata = null,
         Action<SegmentTransferEvent>? onTransfer = null,
         int transientRetryCount = 0,
-        Func<int, TimeSpan>? transientRetryDelay = null
+        Func<int, TimeSpan>? transientRetryDelay = null,
+        int maxArticleBufferSize = 0
     )
     {
         _segmentIds = segmentIds;
@@ -132,7 +138,8 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
         _startupReadAheadSegments = startupReadAheadSegments > 0
             ? startupReadAheadSegments
             : startupWindow;
-        _streamTasks = Channel.CreateBounded<Task<Stream>>(startupWindow);
+        _maxReadAhead = maxArticleBufferSize;
+        _streamTasks = Channel.CreateBounded<Task<Stream>>(Math.Max(startupWindow, maxArticleBufferSize));
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _openedFirstSegment = openedFirstSegment;
         _progressiveFirstSegment = progressiveFirstSegment;
@@ -159,11 +166,11 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
             for (var i = 0; i < _segmentIds.Length; i++)
             {
                 var segmentId = _segmentIds.Span[i];
-                var targetDepth = i < _startupReadAheadSegments
+                var baseDepth = i < _startupReadAheadSegments
                     ? _startupReadAhead
                     : _steadyReadAhead;
 
-                while (Volatile.Read(ref _queuedTasks) >= targetDepth)
+                while (Volatile.Read(ref _queuedTasks) >= Math.Max(baseDepth, Volatile.Read(ref _grownReadAhead)))
                     await _queueAdvanced.WaitAsync(cancellationToken).ConfigureAwait(false);
 
                 await _streamTasks.Writer.WaitToWriteAsync(cancellationToken).ConfigureAwait(false);
@@ -538,38 +545,11 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            // if the stream is null, get the next stream.
-            if (_stream == null)
-            {
-                if (_onDemand)
-                {
-                    if (_nextSegmentIndex >= _segmentIds.Length)
-                        return 0;
-
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-                        cancellationToken, _cts.Token);
-                    var index = _nextSegmentIndex;
-                    var openedStream = index == 0
-                        ? Interlocked.Exchange(ref _openedFirstSegment, null)
-                        : null;
-                    _stream = await DownloadSegment(
-                        _segmentIds.Span[index],
-                        openedStream,
-                        linked.Token).ConfigureAwait(false);
-                    _nextSegmentIndex++;
-                }
-                else
-                {
-                    if (!await _streamTasks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) return 0;
-                    if (!_streamTasks.Reader.TryRead(out var streamTask)) return 0;
-                    Interlocked.Decrement(ref _queuedTasks);
-                    _queueAdvanced.Release();
-                    _stream = await streamTask.ConfigureAwait(false);
-                }
-            }
+            if (_stream == null && !await OpenNextSegmentAsync(cancellationToken).ConfigureAwait(false))
+                return 0;
 
             // read from the stream
-            var read = await _stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            var read = await _stream!.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             if (read > 0) return read;
 
             // if the stream ended, continue to the next stream.
@@ -578,6 +558,42 @@ public class MultiSegmentStream : FastReadOnlyNonSeekableStream
         }
 
         return 0;
+    }
+
+    /// <summary>Waits until the next article is complete, without consuming any of it; false at the end of the file.</summary>
+    internal async ValueTask<bool> OpenNextSegmentAsync(CancellationToken cancellationToken)
+    {
+        if (_stream is not null)
+            return true;
+        if (_onDemand)
+        {
+            if (_nextSegmentIndex >= _segmentIds.Length)
+                return false;
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken, _cts.Token);
+            var index = _nextSegmentIndex;
+            var openedStream = index == 0
+                ? Interlocked.Exchange(ref _openedFirstSegment, null)
+                : null;
+            _stream = await DownloadSegment(
+                _segmentIds.Span[index],
+                openedStream,
+                linked.Token).ConfigureAwait(false);
+            _nextSegmentIndex++;
+            return true;
+        }
+
+        if (!await _streamTasks.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false)) return false;
+        if (!_streamTasks.Reader.TryRead(out var streamTask)) return false;
+        // A reader that finished an article and waits for the next one outruns the window; a probing open never gets here.
+        if (_anySegmentRead && !streamTask.IsCompleted)
+            Volatile.Write(ref _grownReadAhead, Math.Min(_maxReadAhead, Math.Max(_steadyReadAhead, _grownReadAhead) * 2));
+        _anySegmentRead = true;
+        Interlocked.Decrement(ref _queuedTasks);
+        _queueAdvanced.Release();
+        _stream = await streamTask.ConfigureAwait(false);
+        return true;
     }
 
     private void ThrowIfDisposed()

@@ -123,16 +123,17 @@ public sealed class TranscodeStreamController(TranscodeSessionManager sessions, 
             return UnknownRendition();
         try
         {
-            var path = await sessions.GetSegmentAsync(session, segment, ct, Requester());
-            FileStream stream;
-            try
+            var (path, open) = await sessions.GetSegmentAsync(session, segment, ct, Requester());
+            if (open is not null && TryOpen(open.Path) is { } growing)
             {
-                stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, useAsync: true);
+                Response.Headers.ETag = session.SegmentTag(segment, open.Run);
+                await using (growing)
+                    await ServeGrowingAsync(session, open, growing, track, ct);
+                return new EmptyResult();
             }
-            catch (FileNotFoundException)
-            {
+            if (TryOpen(path) is not { } stream)
                 return SegmentEvicted(Response);
-            }
+            Response.Headers.ETag = session.SegmentTag(segment);
             if (track is not { } id)
             {
                 session.NoteServed(stream.Length);
@@ -165,6 +166,37 @@ public sealed class TranscodeStreamController(TranscodeSessionManager sessions, 
             }
             return SplitFailure(e, rendition, segment);
         }
+    }
+
+    private static FileStream? TryOpen(string path)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, useAsync: true);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Sends each fragment as soon as ffmpeg finished it (chunked, the length is not known yet).</summary>
+    /// <remarks>When the run ends early the exception leaves the body without its end and closes the connection; an abort's reset can get lost and leave the player waiting.</remarks>
+    private async Task ServeGrowingAsync(TranscodeSession session, OpenSegment open, FileStream stream, uint? track, CancellationToken ct)
+    {
+        Response.ContentType = "video/mp4";
+        long position = 0, sent = 0;
+        while (await open.WaitBeyondAsync(position, ct) is { } end)
+        {
+            var parts = track is { } id
+                ? await Fmp4TrackSplit.PlanAsync(stream, id, position, end, ct)
+                : [new Fmp4TrackSplit.Part(null, position, end - position)];
+            await Fmp4TrackSplit.CopyAsync(stream, parts, Response.Body, ct);
+            await Response.Body.FlushAsync(ct);
+            position = end;
+            sent += parts.Sum(p => p.Size);
+        }
+        session.NoteServed(sent);
     }
 
     /// <summary>The segment file vanished between the wait and the open (retention or a restart); a quick retry finds the new one.</summary>

@@ -12,7 +12,7 @@ public sealed record FfmpegRunResult(
     double OutSeconds,
     string StandardErrorTail);
 
-/// <summary>Runs one bounded ffmpeg command to completion while streaming <c>-progress</c> updates (samples and benchmarks).</summary>
+/// <summary>Runs one bounded ffmpeg command to completion (samples and benchmarks); its stdout carries <c>-progress</c> lines or media for a consumer.</summary>
 public static class FfmpegRun
 {
     public static async Task<FfmpegRunResult> ExecuteAsync(
@@ -20,7 +20,8 @@ public static class FfmpegRun
         IReadOnlyList<string> arguments,
         TimeSpan timeout,
         Action<double, double>? onProgress,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<Stream, Task>? output = null)
     {
         var psi = new ProcessStartInfo(ffmpegPath)
         {
@@ -40,7 +41,7 @@ public static class FfmpegRun
         double outSeconds = 0, speed = 0;
         var stderr = new List<string>();
 
-        var progress = Task.Run(async () =>
+        var progress = output is not null ? output(process.StandardOutput.BaseStream) : Task.Run(async () =>
         {
             string? line;
             while ((line = await process.StandardOutput.ReadLineAsync()) is not null)
