@@ -2,7 +2,8 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
 export type KeyGroup = 'dpad' | 'media';
-export type PlayerKeyEvent = { key: string; repeat: number; time: number };
+/** `up`: the key was let go (Android). */
+export type PlayerKeyEvent = { key: string; repeat: number; time: number; up?: boolean };
 
 declare class PlayerKeysModule extends NativeModule<{ onKey(event: PlayerKeyEvent): void }> {
   setCapture(groups: KeyGroup[]): void;

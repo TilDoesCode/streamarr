@@ -90,6 +90,7 @@ import {
   STALL_NUDGE_MS,
   RESUME_REVALIDATE_MS,
   SEEK_DEBOUNCE_MS,
+  SEEK_REBUFFER_MS,
   SETTLE_MS,
   SPINNER_MS,
   START_BUDGET_MS,
@@ -433,6 +434,8 @@ export class PlaybackController {
   private lastClock: number | null = null;
   private liveSeekTried = false;
   private stallAfterSeek = false;
+  /** The stall counts for the repeated-stall rule: not one a seek caused. */
+  private stallCounts = false;
   /** Subtitles turned off quietly in this stall to see whether they block AVPlayer (S4n, S9c D19). */
   private stallSubtitle: { index: number | null; id: string } | null = null;
   /** This stall's budget already started over for the subtitles (S9c D20). */
@@ -1267,6 +1270,7 @@ export class PlaybackController {
     this.subtitlesBackInStall();
     this.stallSince = this.seekAt;
     this.stallAfterSeek = true;
+    this.stallCounts = false;
     this.stallResumed = false;
     this.stallPosition = target;
   }
@@ -2002,7 +2006,8 @@ export class PlaybackController {
     this.troubleAt = this.stallSince;
     this.stallPosition = this.engine?.getSnapshot().position ?? 0;
     this.stallAfterSeek = afterSeek || this.stallSince - this.seekAt < 2 * SPINNER_MS;
-    if (!this.stallAfterSeek) this.stalls.started(this.stallSince);
+    this.stallCounts = !this.stallAfterSeek && this.stallSince - this.seekAt >= SEEK_REBUFFER_MS;
+    if (this.stallCounts) this.stalls.started(this.stallSince);
     this.repairHold.stallStarted();
     if (this.playback?.method === 'direct') void this.refreshRepair();
     this.tickStatus();
@@ -2041,7 +2046,7 @@ export class PlaybackController {
   /** The stall is over; `pictureBack` only when the picture runs again (a pause, an error or an end is no verdict). */
   private clearStall(pictureBack: boolean): void {
     if (!this.stallSince) return;
-    if (!this.stallAfterSeek) this.stalls.ended(Date.now(), this.stallSince);
+    if (this.stallCounts) this.stalls.ended(Date.now(), this.stallSince);
     // The picture came back once the subtitles were off: they blocked the player (C22, said and counted now).
     const off = this.stallSubtitle;
     if (off && pictureBack && !this.paused) {
@@ -2163,7 +2168,7 @@ export class PlaybackController {
       ...this.repairTick(now),
       repeated: this.stalls.repeated(
         now,
-        this.stallAfterSeek ? 0 : this.stallSince,
+        this.stallCounts ? this.stallSince : 0,
         this.playback?.method === 'transcode',
         throughputOk(this.monitor.last.bandwidthBps, this.playback?.mediaInfo?.bitrateKbps)
       ),
@@ -2903,6 +2908,7 @@ export class PlaybackController {
     this.ended = false;
     this.startFloor = null;
     this.startAdvance.reset();
+    const seeking = this.seekTarget !== null && !this.paused;
     this.seekAt = Date.now();
     this.seekTarget = clamped;
     // A download: the viewer's own place, also below the old one, once the seek landed.
@@ -2918,8 +2924,8 @@ export class PlaybackController {
     this.runner.reposition(clamped);
     if (this.pendingSeek) clearTimeout(this.pendingSeek.timer);
     this.pendingSeek = null;
-    // A transcode restarts ffmpeg for every far seek: quick repeats become one seek (D31).
-    if (this.playback?.method === 'transcode') {
+    // A transcode restarts ffmpeg for every far seek, and a running seek is loading: quick repeats become one (D31).
+    if (this.playback?.method === 'transcode' || seeking) {
       const timer = setTimeout(() => {
         this.pendingSeek = null;
         if (this.engine === engine && !this.closed) engine.seek(clamped);

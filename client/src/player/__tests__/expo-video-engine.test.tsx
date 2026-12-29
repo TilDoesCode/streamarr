@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import { ExpoVideoEngine } from '../engines/expo-video-engine';
 
@@ -280,5 +281,51 @@ describe('start cover (S9b: the new item\'s frame 0 must not show under "Resumin
     engine.seek(80);
     expect(covered(engine)).toBe(false);
     engine.release();
+  });
+});
+
+describe('ExoPlayer seeks (Android)', () => {
+  const ready = async (start = 0) => {
+    const engine = engineWith(start);
+    mockPlayer.resolveReplace();
+    await flush();
+    mockPlayer.playing = true;
+    mockPlayer.ready();
+    return engine;
+  };
+  beforeEach(() => jest.replaceProperty(Platform, 'OS', 'android'));
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('a skip may land on a keyframe near its target; a resume never lands past it', async () => {
+    const engine = await ready(96);
+    const tolerance = () => (mockPlayer as unknown as { seekTolerance: object }).seekTolerance;
+    expect(tolerance()).toEqual({ toleranceBefore: 2.5, toleranceAfter: 0 });
+    engine.seek(86);
+    expect(tolerance()).toEqual({ toleranceBefore: 2.5, toleranceAfter: 2.5 });
+    expect(mockPlayer.calls.at(-1)).toBe('seek 86');
+  });
+
+  it('"ready" just before "playing" is no pause; a player that stays silent is one', async () => {
+    const engine = await ready();
+    jest.useFakeTimers();
+    const states: string[] = [];
+    engine.subscribe((event) => event.type === 'state' && states.push(event.state));
+    const rebuffer = () => {
+      mockPlayer.playing = false;
+      mockPlayer.status = 'loading';
+      mockPlayer.fire('statusChange', { status: 'loading' });
+      mockPlayer.ready();
+    };
+    rebuffer();
+    mockPlayer.playing = true;
+    mockPlayer.fire('playingChange', { isPlaying: true });
+    jest.advanceTimersByTime(1_000);
+    expect(states).toEqual(['buffering', 'playing']);
+    rebuffer();
+    jest.advanceTimersByTime(300);
+    expect(states.at(-1)).toBe('paused');
   });
 });

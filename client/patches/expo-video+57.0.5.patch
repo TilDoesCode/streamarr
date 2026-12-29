@@ -101,7 +101,7 @@ index 5fcf3e5..20e3e9f 100644
      override val name = "playToEnd"
    }
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
-index 8bae522..b7b4653 100644
+index 8bae522..65b26e3 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
 @@ -1,6 +1,20 @@
@@ -145,7 +145,13 @@ index 8bae522..b7b4653 100644
  import androidx.media3.session.MediaSession
  import androidx.media3.ui.PlayerView
  import expo.modules.kotlin.AppContext
-@@ -45,6 +66,7 @@ import expo.modules.video.records.ScrubbingModeOptions
+@@ -40,11 +61,13 @@ import expo.modules.video.listeners.VideoPlayerListener
+ import expo.modules.video.playbackService.ExpoVideoPlaybackService
+ import expo.modules.video.playbackService.PlaybackServiceConnection
+ import expo.modules.video.records.BufferOptions
++import expo.modules.video.rewind.RewindCache
+ import expo.modules.video.records.PlaybackError
+ import expo.modules.video.records.ScrubbingModeOptions
  import expo.modules.video.records.SeekTolerance
  import expo.modules.video.records.TimeUpdate
  import expo.modules.video.records.VideoSource
@@ -153,7 +159,7 @@ index 8bae522..b7b4653 100644
  import expo.modules.video.utils.MutableWeakReference
  import expo.modules.video.records.VideoTrack
  import expo.modules.video.utils.buildBasicMediaSession
-@@ -60,7 +82,19 @@ import kotlin.time.DurationUnit
+@@ -60,7 +83,19 @@ import kotlin.time.DurationUnit
  @UnstableApi
  class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSource?, playerBuilderOptions: expo.modules.video.records.PlayerBuilderOptions? = null) : AutoCloseable, SharedObject(appContext), IntervalUpdateEmitter {
    // This improves the performance of playing DRM-protected content
@@ -174,7 +180,7 @@ index 8bae522..b7b4653 100644
      .forceEnableMediaCodecAsynchronousQueueing()
      .setEnableDecoderFallback(true)
    private val listeners: MutableList<WeakReference<VideoPlayerListener>> = mutableListOf()
-@@ -78,6 +112,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -78,6 +113,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
      .apply {
        setLooper(context.mainLooper)
        setLoadControl(loadControl)
@@ -182,7 +188,7 @@ index 8bae522..b7b4653 100644
        playerBuilderOptions?.seekBackwardIncrement?.let {
          setSeekBackIncrementMs((it).toLong(DurationUnit.MILLISECONDS).coerceIn(1, 999_000))
        }
-@@ -232,11 +267,80 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -232,11 +268,80 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
  
    var keepScreenOnWhilePlaying by VideoPlayerKeepAwake(this, appContext)
  
@@ -263,7 +269,7 @@ index 8bae522..b7b4653 100644
      override fun onTracksChanged(tracks: Tracks) {
        val oldSubtitleTracks = ArrayList(subtitles.availableSubtitleTracks)
        val oldAudioTracks = ArrayList(audioTracks.availableAudioTracks)
-@@ -342,10 +446,169 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -342,10 +447,169 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
    }
  
    private val analyticsListener = object : AnalyticsListener {
@@ -433,7 +439,7 @@ index 8bae522..b7b4653 100644
    }
  
    init {
-@@ -356,6 +619,8 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -356,6 +620,8 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
      // ExoPlayer will enable subtitles automatically at the start, we want them disabled by default
      appContext.mainQueue.launch {
        subtitles.setSubtitlesEnabled(false)
@@ -442,7 +448,15 @@ index 8bae522..b7b4653 100644
      }
    }
  
-@@ -408,11 +673,26 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -385,6 +651,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+       player.removeListener(playerListener)
+       player.removeAnalyticsListener(analyticsListener)
+       player.release()
++      RewindCache.clear()
+     }
+     uncommittedSource = null
+     commitedSource = null
+@@ -408,11 +675,26 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
    fun changeVideoView(videoView: VideoView?) {
      PlayerView.switchTargetView(player, currentVideoView?.playerView, videoView?.playerView)
      currentVideoView = videoView
@@ -469,7 +483,7 @@ index 8bae522..b7b4653 100644
  
      val newSource = uncommittedSource
      val mediaSource = newSource?.toMediaSource(context)
-@@ -459,7 +739,9 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+@@ -459,7 +741,9 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
      this.status = status
  
      val playbackError = error?.let {
@@ -583,11 +597,259 @@ index 2cbc397..f743e6c 100644
 +  @Field val paused: Boolean,
 +  @Field val cause: String
 +) : VideoEventPayload
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindDataSource.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindDataSource.kt
+new file mode 100644
+index 0000000..33cf16f
+--- /dev/null
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindDataSource.kt
+@@ -0,0 +1,141 @@
++package expo.modules.video.rewind
++
++import android.app.ActivityManager
++import android.content.Context
++import android.net.Uri
++import android.os.MemoryFile
++import android.util.Log
++import androidx.annotation.OptIn
++import androidx.media3.common.C
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.datasource.DataSource
++import androidx.media3.datasource.DataSpec
++import androidx.media3.datasource.TransferListener
++
++/** The process-wide rewind store: made when a stream opens, freed when a player closes. */
++object RewindCache {
++  private const val MAX_BYTES = 256L * 1024 * 1024
++  private const val RAM_SHARE = 16
++  private var store: RewindStore? = null
++
++  @Synchronized
++  fun store(context: Context): RewindStore? = store ?: create(context)?.also { store = it }
++
++  @Synchronized
++  fun clear() {
++    store?.close()
++    store = null
++  }
++
++  /** Streamarr's own media bytes only: playlists and subtitle segments change while a stream runs. */
++  fun keyOf(uri: Uri): String? {
++    val path = uri.path ?: return null
++    val media = path.contains("/api/v1/stream/") || (path.contains("/api/v1/transcode/") && path.endsWith(".m4s"))
++    return if (media) "${uri.scheme}://${uri.encodedAuthority}${uri.encodedPath}" else null
++  }
++
++  private fun create(context: Context): RewindStore? {
++    val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
++    if (manager.isLowRamDevice) return null
++    val total = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }.totalMem
++    val bytes = minOf(total / RAM_SHARE, MAX_BYTES).toInt()
++    return try {
++      RewindStore(SharedMemoryFile(bytes), bytes)
++    } catch (error: Exception) {
++      Log.w("StreamarrRewind", "no rewind store", error)
++      null
++    }
++  }
++
++  private class SharedMemoryFile(bytes: Int) : RewindMemory {
++    private val file = MemoryFile("streamarr-rewind", bytes)
++    override fun write(source: ByteArray, sourceOffset: Int, offset: Int, length: Int) =
++      file.writeBytes(source, sourceOffset, offset, length)
++    override fun read(offset: Int, target: ByteArray, targetOffset: Int, length: Int) {
++      file.readBytes(target, offset, targetOffset, length)
++    }
++    override fun close() = file.close()
++  }
++}
++
++/** Serves bytes the store holds and opens the network at the first byte it lacks. */
++@OptIn(UnstableApi::class)
++class RewindDataSource(private val upstream: DataSource, private val context: Context) : DataSource {
++  class Factory(private val upstream: DataSource.Factory, private val context: Context) : DataSource.Factory {
++    override fun createDataSource() = RewindDataSource(upstream.createDataSource(), context)
++  }
++
++  private var spec: DataSpec? = null
++  private var store: RewindStore? = null
++  private var key: String? = null
++  private var position = 0L
++  private var remaining = C.LENGTH_UNSET.toLong()
++  private var upstreamOpen = false
++
++  override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
++
++  override fun open(dataSpec: DataSpec): Long {
++    spec = dataSpec
++    position = dataSpec.position
++    remaining = dataSpec.length
++    key = if (dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET) RewindCache.keyOf(dataSpec.uri) else null
++    store = key?.let { RewindCache.store(context) }
++    val held = store
++    val name = key
++    if (held == null || name == null) return openUpstream(dataSpec)
++    if (remaining == C.LENGTH_UNSET.toLong()) held.length(name)?.let { remaining = it - position }
++    if (remaining > 0 && held.has(name, position)) return remaining
++    return openUpstream(dataSpec)
++  }
++
++  private fun openUpstream(from: DataSpec): Long {
++    upstreamOpen = true
++    val length = upstream.open(from)
++    if (length != C.LENGTH_UNSET.toLong()) {
++      if (from.length == C.LENGTH_UNSET.toLong()) key?.let { store?.setLength(it, from.position + length) }
++      remaining = length
++    }
++    return length
++  }
++
++  override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
++    if (length == 0) return 0
++    if (remaining == 0L) return C.RESULT_END_OF_INPUT
++    val held = store
++    val name = key
++    val limit = if (remaining > 0) minOf(length.toLong(), remaining).toInt() else length
++    if (!upstreamOpen && held != null && name != null) {
++      val hit = held.read(name, position, buffer, offset, limit)
++      if (hit > 0) return advance(hit)
++      openUpstream(rest(checkNotNull(spec)))
++    }
++    val count = upstream.read(buffer, offset, limit)
++    if (count == C.RESULT_END_OF_INPUT) return count
++    if (held != null && name != null) held.write(name, position, buffer, offset, count)
++    return advance(count)
++  }
++
++  private fun rest(from: DataSpec): DataSpec {
++    val length = if (from.length == C.LENGTH_UNSET.toLong()) from.length else remaining
++    return from.buildUpon().setPosition(position).setLength(length).build()
++  }
++
++  private fun advance(count: Int): Int {
++    position += count
++    if (remaining > 0) remaining -= count
++    return count
++  }
++
++  override fun getUri(): Uri? = if (upstreamOpen) upstream.uri else spec?.uri
++
++  override fun getResponseHeaders(): Map<String, List<String>> = if (upstreamOpen) upstream.responseHeaders else emptyMap()
++
++  override fun close() {
++    spec = null
++    store = null
++    key = null
++    if (!upstreamOpen) return
++    upstreamOpen = false
++    upstream.close()
++  }
++}
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindStore.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindStore.kt
+new file mode 100644
+index 0000000..64b7922
+--- /dev/null
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/rewind/RewindStore.kt
+@@ -0,0 +1,95 @@
++package expo.modules.video.rewind
++
++/** Fixed memory outside the Java heap that the store copies media bytes into. */
++interface RewindMemory {
++  fun write(source: ByteArray, sourceOffset: Int, offset: Int, length: Int)
++  fun read(offset: Int, target: ByteArray, targetOffset: Int, length: Int)
++  fun close()
++}
++
++/** Streamarr: the media bytes loaded last (least recently used chunks go first), so a short skip needs no new download. */
++class RewindStore(private val memory: RewindMemory, capacityBytes: Int, private val chunkBytes: Int = 128 * 1024) {
++  private data class ChunkId(val key: String, val index: Long)
++  private class Chunk(val slot: Int, var from: Int, var to: Int)
++
++  private val slots = capacityBytes / chunkBytes
++  private val chunks = LinkedHashMap<ChunkId, Chunk>(16, 0.75f, true)
++  private val lengths = object : LinkedHashMap<String, Long>(16, 0.75f, true) {
++    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>) = size > MAX_LENGTHS
++  }
++  private var closed = false
++
++  @Synchronized
++  fun length(key: String): Long? = lengths[key]
++
++  @Synchronized
++  fun setLength(key: String, length: Long) {
++    lengths[key] = length
++  }
++
++  @Synchronized
++  fun has(key: String, position: Long): Boolean = !closed && chunkAt(key, position) != null
++
++  /** Copies what is held from [position] on, up to the end of its chunk; 0 = nothing there. */
++  @Synchronized
++  fun read(key: String, position: Long, target: ByteArray, offset: Int, length: Int): Int {
++    if (closed || length <= 0) return 0
++    val chunk = chunkAt(key, position) ?: return 0
++    val start = (position % chunkBytes).toInt()
++    val count = minOf(length, chunk.to - start)
++    memory.read(chunk.slot * chunkBytes + start, target, offset, count)
++    return count
++  }
++
++  @Synchronized
++  fun write(key: String, position: Long, source: ByteArray, offset: Int, length: Int) {
++    if (closed || slots == 0) return
++    var done = 0
++    while (done < length) {
++      val at = position + done
++      val start = (at % chunkBytes).toInt()
++      val count = minOf(length - done, chunkBytes - start)
++      store(ChunkId(key, at / chunkBytes), start, source, offset + done, count)
++      done += count
++    }
++  }
++
++  @Synchronized
++  fun close() {
++    if (closed) return
++    closed = true
++    chunks.clear()
++    lengths.clear()
++    memory.close()
++  }
++
++  private fun chunkAt(key: String, position: Long): Chunk? {
++    val start = (position % chunkBytes).toInt()
++    return chunks[ChunkId(key, position / chunkBytes)]?.takeIf { start >= it.from && start < it.to }
++  }
++
++  private fun store(id: ChunkId, start: Int, source: ByteArray, offset: Int, count: Int) {
++    val end = start + count
++    val chunk = chunks[id] ?: Chunk(freeSlot(), start, start).also { chunks[id] = it }
++    memory.write(source, offset, chunk.slot * chunkBytes + start, count)
++    if (start > chunk.to || end < chunk.from) {
++      chunk.from = start
++      chunk.to = end
++    } else {
++      chunk.from = minOf(chunk.from, start)
++      chunk.to = maxOf(chunk.to, end)
++    }
++  }
++
++  private fun freeSlot(): Int {
++    if (chunks.size < slots) return chunks.size
++    val eldest = chunks.entries.iterator()
++    val slot = eldest.next().value.slot
++    eldest.remove()
++    return slot
++  }
++
++  private companion object {
++    const val MAX_LENGTHS = 256
++  }
++}
 diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
-index 460fb7b..e064512 100644
+index 460fb7b..e279eab 100644
 --- a/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
 +++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/utils/DataSourceUtils.kt
-@@ -7,18 +7,23 @@ import androidx.media3.common.util.UnstableApi
+@@ -7,18 +7,25 @@ import androidx.media3.common.util.UnstableApi
  import androidx.media3.common.util.Util
  import androidx.media3.datasource.DataSource
  import androidx.media3.datasource.DefaultDataSource
@@ -598,6 +860,7 @@ index 460fb7b..e064512 100644
  import androidx.media3.exoplayer.source.MediaSource
  import expo.modules.video.records.VideoSource
  import expo.modules.video.managers.VideoManager
++import expo.modules.video.rewind.RewindDataSource
 +import expo.modules.video.utils.StreamRetryPolicy
 +import expo.modules.video.utils.StreamRewrite
  import okhttp3.OkHttpClient
@@ -606,13 +869,14 @@ index 460fb7b..e064512 100644
  fun buildBaseDataSourceFactory(context: Context, videoSource: VideoSource): DataSource.Factory {
    return if (videoSource.uri?.scheme?.startsWith("http") == true) {
 -    buildOkHttpDataSourceFactory(context, videoSource)
-+    ResolvingDataSource.Factory(buildOkHttpDataSourceFactory(context, videoSource)) { spec ->
++    val network = ResolvingDataSource.Factory(buildOkHttpDataSourceFactory(context, videoSource)) { spec ->
 +      spec.withUri(StreamRewrite.resolve(spec.uri))
 +    }
++    RewindDataSource.Factory(network, context.applicationContext)
    } else {
      DefaultDataSource.Factory(context)
    }
-@@ -53,8 +58,11 @@ fun buildCacheDataSourceFactory(context: Context, videoSource: VideoSource): Dat
+@@ -53,8 +60,11 @@ fun buildCacheDataSourceFactory(context: Context, videoSource: VideoSource): Dat
    }
  }
  

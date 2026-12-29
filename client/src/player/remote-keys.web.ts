@@ -26,9 +26,11 @@ const KEYBOARD: Readonly<Record<string, RemoteAction>> = {
 /** Keyboard and media keys in the browser, same actions as the TV remote. */
 export function useRemoteKeys(
   dpad: boolean,
-  handler: (action: RemoteAction, key: string, repeat: number) => void | 'release'
+  handler: (action: RemoteAction, key: string, repeat: number) => void | 'release',
+  onRelease?: () => void
 ) {
   const onKey = useEffectEvent(handler);
+  const onKeyUp = useEffectEvent(() => onRelease?.());
   useEffect(() => {
     if (!dpad) return;
     const listener = (event: KeyboardEvent) => {
@@ -40,6 +42,10 @@ export function useRemoteKeys(
       onKey(action, event.key, event.repeat ? 1 : 0);
     };
     window.addEventListener('keydown', listener);
-    return () => window.removeEventListener('keydown', listener);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', listener);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, [dpad]);
 }

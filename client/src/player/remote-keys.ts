@@ -43,7 +43,8 @@ export const TVOS_LONG_REPEAT = 20;
 /** Player keys: D-pad + media keys while `dpad`, else media keys only (native on Android/iPad, tvOS key events). */
 export function useRemoteKeys(
   dpad: boolean,
-  handler: (action: RemoteAction, key: string, repeat: number) => void | 'release'
+  handler: (action: RemoteAction, key: string, repeat: number) => void | 'release',
+  onRelease?: () => void
 ) {
   const dispatch = (key: string, repeat = 0) => {
     const action = REMOTE_KEYS[key];
@@ -53,11 +54,14 @@ export function useRemoteKeys(
     if (release && playerKeysAvailable && Platform.OS === 'android') setKeyCapture(['media']);
   };
   const onKey = useEffectEvent(dispatch);
+  const onKeyUp = useEffectEvent(() => onRelease?.());
 
   useEffect(() => {
     if (!playerKeysAvailable) return;
     setKeyCapture(dpad ? ['dpad', 'media'] : ['media']);
-    const subscription = addKeyListener((event) => onKey(event.key, event.repeat));
+    const subscription = addKeyListener((event) =>
+      event.up ? onKeyUp() : onKey(event.key, event.repeat)
+    );
     return () => {
       subscription?.remove();
       setKeyCapture([]);

@@ -7,6 +7,12 @@ export function clock(seconds: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 }
 
+/** Signed distance of a jump: `+0:30`, `−1:20`. */
+export function clockDelta(seconds: number): string {
+  const whole = Math.round(seconds);
+  return `${whole < 0 ? '−' : '+'}${clock(Math.abs(whole))}`;
+}
+
 /** Hold-scrub step for a held ◀/▶ key: accelerates with the key-repeat count. */
 export function scrubStep(direction: -1 | 1, repeat: number): number {
   const base = direction < 0 ? 10 : 30;

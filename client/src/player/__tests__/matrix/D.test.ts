@@ -1513,14 +1513,23 @@ describe('matrix D — audio conversion, Retry-After, seek debounce (S4c, S8)', 
     }
   );
 
-  row('D31', 'a remux or direct play seeks at once', async () => {
-    jest.useFakeTimers();
-    const c = await playing({}, { method: 'remux' } as never, 100);
-    c.seekBy(30);
-    c.seekBy(30);
-    expect(harness.engine.seek.mock.calls).toEqual([[130], [160]]);
-    await c.stop();
-  });
+  row(
+    'D31',
+    'a remux or direct play seeks at once; repeats while that seek runs become one more',
+    async () => {
+      jest.useFakeTimers();
+      const c = await playing({}, { method: 'remux' } as never, 100);
+      c.seekBy(-10);
+      expect(harness.engine.seek.mock.calls).toEqual([[90]]);
+      c.seekBy(-10);
+      await jest.advanceTimersByTimeAsync(200);
+      c.seekBy(-10);
+      expect(c.position).toBe(70);
+      await jest.advanceTimersByTimeAsync(300);
+      expect(harness.engine.seek.mock.calls).toEqual([[90], [70]]);
+      await c.stop();
+    }
+  );
 });
 
 describe('matrix D — code review S5 + S4b (S4d)', () => {

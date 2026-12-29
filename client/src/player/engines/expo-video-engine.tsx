@@ -110,12 +110,19 @@ const TIME_UPDATE_SECONDS = 0.5;
 const FRAME_COUNTER = true;
 /** A pause this soon after picture-in-picture closed was the window's ✕ (A16). */
 const PIP_CLOSE_MS = 2_000;
+/** Exo: a seek lands on a keyframe this near its target; an exact one first decodes everything from the keyframe on. */
+const SEEK_TOLERANCE = { toleranceBefore: 2.5, toleranceAfter: 2.5 };
+/** A resume may repeat a moment, never skip one. */
+const START_SEEK_TOLERANCE = { toleranceBefore: 2.5, toleranceAfter: 0 };
+/** Exo reports "ready" just before "playing": a player that stays silent this long is paused. */
+const PLAYING_GRACE_MS = 300;
 
 /** expo-video (ExoPlayer on Android, AVPlayer on Apple). */
 export class ExpoVideoEngine extends EngineBase implements PlayerEngine {
   readonly kind = 'expo-video' as const;
   private readonly player: VideoPlayer = createVideoPlayer(null);
   private readonly subscriptions: Subscription[] = [];
+  private playingGrace: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
   private loaded = false;
   private wantPlay = false;
@@ -172,7 +179,8 @@ export class ExpoVideoEngine extends EngineBase implements PlayerEngine {
           if (this.ready) this.emit({ type: 'buffering', buffering: false });
           this.ready = true;
           if (this.loaded) this.applyStart();
-          this.setState(player.playing ? 'playing' : 'paused');
+          if (starved) this.awaitPlaying();
+          else this.setState(player.playing ? 'playing' : 'paused');
         }
       }),
       player.addListener('playingChange', ({ isPlaying }) => {
@@ -221,6 +229,18 @@ export class ExpoVideoEngine extends EngineBase implements PlayerEngine {
       player.addListener('subtitleTrackChange', () => this.emitTracks()),
       player.addListener('videoTrackChange', () => this.emitTracks())
     );
+  }
+
+  private awaitPlaying(): void {
+    clearTimeout(this.playingGrace);
+    this.playingGrace = setTimeout(() => {
+      if (this.released || this.unloaded || this.player.status !== 'readyToPlay') return;
+      this.setState(this.player.playing ? 'playing' : 'paused');
+    }, PLAYING_GRACE_MS);
+  }
+
+  private tolerate(tolerance: typeof SEEK_TOLERANCE): void {
+    if (Platform.OS === 'android') this.player.seekTolerance = tolerance;
   }
 
   readonly supportsPictureInPicture = PIP;
@@ -394,6 +414,7 @@ export class ExpoVideoEngine extends EngineBase implements PlayerEngine {
     this.start.cancel();
     this.failedText = new Set();
     this.cover.set({ covered: (source.startPosition ?? 0) > 0 });
+    this.tolerate(START_SEEK_TOLERANCE);
     this.start = new StartSeek(source.startPosition ?? 0, (position) => {
       player.currentTime = position;
       // Paused at the start no time event follows: the seeked frame is the one to show.
@@ -452,6 +473,7 @@ export class ExpoVideoEngine extends EngineBase implements PlayerEngine {
   seek(position: number): void {
     this.start.cancel();
     this.uncover();
+    this.tolerate(SEEK_TOLERANCE);
     this.player.currentTime = Math.max(0, position);
     // The next time event is up to 0.5 s away (none while paused): the clock jumps to the target now.
     const { duration, buffered } = this.getSnapshot();
@@ -509,6 +531,7 @@ export class ExpoVideoEngine extends EngineBase implements PlayerEngine {
 
   release(): void {
     this.systemPause = null;
+    clearTimeout(this.playingGrace);
     super.release();
     for (const subscription of this.subscriptions) subscription.remove();
     this.player.release();

@@ -15,6 +15,10 @@ android {
   lintOptions {
     abortOnError false
   }
+  // expo-video has no test setup: its patched rewind store is compiled into these unit tests.
+  sourceSets {
+    test.java.srcDir '../../../node_modules/expo-video/android/src/main/java/expo/modules/video/rewind'
+  }
 }
 
 dependencies {

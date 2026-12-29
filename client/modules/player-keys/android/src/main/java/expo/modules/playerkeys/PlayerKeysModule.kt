@@ -38,8 +38,11 @@ class PlayerKeysModule : Module() {
   private fun handle(event: KeyEvent): Boolean {
     val name = NAMES[event.keyCode]
     if (name == null || event.keyCode !in captured) return false
-    if (event.action == KeyEvent.ACTION_DOWN) {
-      sendEvent("onKey", mapOf("key" to name, "repeat" to event.repeatCount, "time" to event.eventTime.toDouble()))
+    if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
+      sendEvent(
+        "onKey",
+        mapOf("key" to name, "repeat" to event.repeatCount, "time" to event.eventTime.toDouble(), "up" to (event.action == KeyEvent.ACTION_UP))
+      )
     }
     return true
   }

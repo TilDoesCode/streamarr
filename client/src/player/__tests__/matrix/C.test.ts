@@ -2395,6 +2395,30 @@ describe('matrix C — S4s: repeated short stalls and a stall during a server re
   );
 
   row(
+    'C03',
+    'skips whose thin buffer runs dry once more seconds later are no pattern: no switch, no reload',
+    async () => {
+      jest.useFakeTimers();
+      const c = await playing(
+        {},
+        { method: 'remux', mediaInfo: { ...media, video: { height: 2160 } } } as never,
+        100
+      );
+      const at = { now: 100 };
+      for (let skip = 0; skip < 5; skip += 1) {
+        c.seekBy(-10);
+        at.now -= 10;
+        await stallThenPlay(at, 1, 3);
+        await stallThenPlay(at, 3, 3);
+      }
+      await settle();
+      expect(harness.server.sent('switch')).toHaveLength(0);
+      expect(harness.engine.sources).toHaveLength(1);
+      await c.stop();
+    }
+  );
+
+  row(
     'C08',
     'a transcode that rebuffers twice for more than 4 s lowers the quality at the second one',
     async () => {
