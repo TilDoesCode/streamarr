@@ -161,4 +161,85 @@ public class RarRandomAccessTests
             RarArchiveIndexer.Index(Enumerable.Range(0, RarArchiveIndexer.MaxVolumes + 1).Select(Volume)));
         Assert.Throws<InvalidDataException>(() => RarArchiveIndexer.Index([Volume(1), Volume(1)]));
     }
+
+    private sealed class TrackedStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public bool Disposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Two volumes of 2 MiB payload each behind a 10-byte header.</summary>
+    private static (RarStoredFile File, byte[][] Parts, byte[] Payload) TwoVolumes()
+    {
+        const int half = 2 * 1024 * 1024;
+        var payload = Streamarr.Tests.Shared.YencTestEncoder.LcgBytes(5, 2 * half);
+        var file = new RarStoredFile
+        {
+            PathWithinArchive = "movie.mkv",
+            Size = payload.Length,
+            Slices = Enumerable.Range(0, 2).Select(i => new RarStoredFileSlice
+            {
+                PartIndex = i,
+                ByteRangeWithinPart = new(10, 10 + half),
+                ByteRangeWithinFile = new(i * half, (i + 1) * half),
+            }).ToList(),
+        };
+        return (file, [[.. new byte[10], .. payload[..half]], [.. new byte[10], .. payload[half..]]], payload);
+    }
+
+    [Fact]
+    public async Task ReadingTowardsTheEndOfAVolume_OpensTheNextOneAhead_AndDisposesItWhenUnused()
+    {
+        var (file, parts, payload) = TwoVolumes();
+        var opened = new List<(int Part, TrackedStream Stream)>();
+        var stream = new RarStoredFileStream(file, (part, _) =>
+        {
+            var volume = new TrackedStream(parts[part]);
+            opened.Add((part, volume));
+            return ValueTask.FromResult<Stream>(volume);
+        });
+
+        stream.Seek(500, SeekOrigin.Begin);
+        await stream.ReadExactlyAsync(new byte[100_000]);
+        Assert.Equal([0], opened.Select(o => o.Part));
+
+        await stream.ReadExactlyAsync(new byte[1_000_000]);
+        Assert.Equal([0, 1], opened.Select(o => o.Part));
+
+        var rest = new byte[payload.Length - 1_100_500];
+        await stream.ReadExactlyAsync(rest);
+        Assert.Equal(payload[1_100_500..], rest);
+        Assert.Equal([0, 1], opened.Select(o => o.Part));
+
+        stream.Seek(0, SeekOrigin.Begin);
+        await stream.ReadExactlyAsync(new byte[1_100_000]);
+        await stream.DisposeAsync();
+        Assert.Equal([0, 1, 0, 1], opened.Select(o => o.Part));
+        Assert.All(opened, o => Assert.True(o.Stream.Disposed));
+    }
+
+    [Fact]
+    public async Task AVolumeThatFailsToOpenAhead_IsOpenedAgainByTheReader()
+    {
+        var (file, parts, payload) = TwoVolumes();
+        var opens = new List<int>();
+        await using var stream = new RarStoredFileStream(file, (part, _) =>
+        {
+            opens.Add(part);
+            return part == 1 && opens.Count(o => o == 1) == 1
+                ? throw new IOException("busy")
+                : ValueTask.FromResult<Stream>(new MemoryStream(parts[part]));
+        });
+
+        var all = new byte[payload.Length];
+        await stream.ReadExactlyAsync(all);
+
+        Assert.Equal(payload, all);
+        Assert.Equal([0, 1, 1], opens);
+    }
 }

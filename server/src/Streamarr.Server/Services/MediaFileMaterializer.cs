@@ -92,6 +92,9 @@ public class MediaFileMaterializer(
             ? MaterializeRarAsync(candidate, target, strictEpisodeMatch, ct)
             : MaterializeDirectAsync(candidate, ct);
 
+    /// <summary>How far one stream's read-ahead may grow while its reader outruns it; always leaves connections to other streams.</summary>
+    private int MaxReadAhead() => Math.Min(options.Value.ArticleMaxReadAheadCount, options.Value.ConnectionBudget * 3 / 5);
+
     private async Task<ResolvedMediaFile> MaterializeDirectAsync(MediaFileCandidate candidate, CancellationToken ct)
     {
         var file = candidate.Files[0];
@@ -107,6 +110,7 @@ public class MediaFileMaterializer(
         ValidateMediaSize(size);
         var readAhead = options.Value.ArticleReadAheadCount;
         var startupReadAhead = options.Value.ArticleStartupReadAheadCount;
+        var maxReadAhead = MaxReadAhead();
         var startupSegments = options.Value.ArticleStartupReadAheadSegments;
         var retryCount = options.Value.ArticleDownloadRetryCount;
         var container = Extension(candidate.DisplayName);
@@ -128,18 +132,21 @@ public class MediaFileMaterializer(
                 segmentIds, size, client, readAhead, segmentCache, retryCount,
                 startupArticleBufferSize: startupReadAhead,
                 startupReadAheadSegments: startupSegments,
-                segmentMetadata: segmentMetadata),
+                segmentMetadata: segmentMetadata,
+                maxArticleBufferSize: maxReadAhead),
             OpenObservedStream = (client, onSegmentRequested) => new NzbFileStream(
                 segmentIds, size, client, readAhead, segmentCache, retryCount, onSegmentRequested,
                 startupReadAhead,
                 startupSegments,
-                segmentMetadata: segmentMetadata),
+                segmentMetadata: segmentMetadata,
+                maxArticleBufferSize: maxReadAhead),
             OpenTelemetryStream = (client, onSegmentRequested, onTransfer) => new NzbFileStream(
                 segmentIds, size, client, readAhead, segmentCache, retryCount, onSegmentRequested,
                 startupReadAhead,
                 startupSegments,
                 segmentMetadata: segmentMetadata,
-                onTransfer: onTransfer),
+                onTransfer: onTransfer,
+                maxArticleBufferSize: maxReadAhead),
             OpenPreDownloadStream = (client, onSegmentRequested, onTransfer) => new NzbFileStream(
                 segmentIds, size, client, articleBufferSize: 1, segmentCache: null, retryCount,
                 onSegmentRequested,
@@ -172,6 +179,7 @@ public class MediaFileMaterializer(
 
         var readAhead = options.Value.ArticleReadAheadCount;
         var startupReadAhead = options.Value.ArticleStartupReadAheadCount;
+        var maxReadAhead = MaxReadAhead();
         var startupSegments = options.Value.ArticleStartupReadAheadSegments;
         var retryCount = options.Value.ArticleDownloadRetryCount;
         var volumeFileNames = candidate.Files
@@ -202,6 +210,8 @@ public class MediaFileMaterializer(
                 volumes[i] = (segmentIds, size);
 
                 var firstBody = await firstBodyTask.ConfigureAwait(false);
+                if (await firstBody.Stream.GetYencHeadersAsync(token).ConfigureAwait(false) is { } firstPart)
+                    segmentMetadata?.Store(segmentIds[0], firstPart.PartOffset, firstPart.PartSize);
                 await using var headerStream = new NzbFileStream(
                     segmentIds,
                     size,
@@ -260,7 +270,8 @@ public class MediaFileMaterializer(
                         retryCount,
                         startupArticleBufferSize: startupReadAhead,
                         startupReadAheadSegments: startupSegments,
-                        segmentMetadata: segmentMetadata)),
+                        segmentMetadata: segmentMetadata,
+                        maxArticleBufferSize: maxReadAhead)),
                 candidate.Password),
             OpenObservedStream = (client, onSegmentRequested) => new RarStoredFileStream(
                 media,
@@ -275,7 +286,8 @@ public class MediaFileMaterializer(
                         onSegmentRequested,
                         startupReadAhead,
                         startupSegments,
-                        segmentMetadata: segmentMetadata)),
+                        segmentMetadata: segmentMetadata,
+                        maxArticleBufferSize: maxReadAhead)),
                 candidate.Password),
             OpenTelemetryStream = (client, onSegmentRequested, onTransfer) => new RarStoredFileStream(
                 media,
@@ -291,7 +303,8 @@ public class MediaFileMaterializer(
                         startupReadAhead,
                         startupSegments,
                         segmentMetadata: segmentMetadata,
-                        onTransfer: onTransfer)),
+                        onTransfer: onTransfer,
+                        maxArticleBufferSize: maxReadAhead)),
                 candidate.Password),
             OpenPreDownloadStream = (client, onSegmentRequested, onTransfer) => new RarStoredFileStream(
                 media,

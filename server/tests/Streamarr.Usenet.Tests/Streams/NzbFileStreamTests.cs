@@ -649,4 +649,102 @@ public class NzbFileStreamTests
 
         Assert.Equal(bodiesAfterFirst, server.BodiesServed);
     }
+
+    /// <summary>Publishes a file of equal parts with a short tail, where a plain interpolation guesses one article too far.</summary>
+    private static (byte[] Bytes, string[] Ids) PublishWithShortTail(MockNntpServer server, int[] partSizes)
+    {
+        var bytes = YencTestEncoder.LcgBytes(99, partSizes.Sum());
+        var ids = new string[partSizes.Length];
+        var begin = 1L;
+        for (var i = 0; i < partSizes.Length; i++)
+        {
+            ids[i] = $"tail{i}@test";
+            server.Articles[ids[i]] = YencTestEncoder.EncodePart(bytes, "movie.mkv", i + 1, partSizes.Length, begin, begin + partSizes[i] - 1);
+            begin += partSizes[i];
+        }
+        return (bytes, ids);
+    }
+
+    private static INntpClient Pool(MockNntpServer server, int connections)
+        => UsenetStreamingClient.CreateProviderClient(new()
+        {
+            Name = "mock",
+            Host = server.Host,
+            Port = server.Port,
+            UseSsl = false,
+            Username = server.Username,
+            Password = server.Password,
+            MaxConnections = connections,
+        });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(29)]
+    public async Task Seek_WithAKnownPartSize_FetchesOnlyTheTargetArticle(int knownPart)
+    {
+        var served = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        await using var server = new MockNntpServer { OnBodyServed = served.Enqueue };
+        var (bytes, ids) = PublishWithShortTail(server, [.. Enumerable.Repeat(10_000, 29), 100]);
+        using var client = await Connect(server);
+        var metadata = new SegmentMetadataCache();
+        metadata.Store(ids[knownPart], knownPart * 10_000L, knownPart == 0 ? 10_000 : 100);
+        await using var stream = new NzbFileStream(
+            ids, bytes.Length, client, articleBufferSize: 1, segmentMetadata: metadata, disableReadAhead: true);
+
+        stream.Seek(279_990, SeekOrigin.Begin);
+        var buffer = new byte[10];
+        await stream.ReadExactlyAsync(buffer);
+
+        Assert.Equal(bytes[279_990..280_000], buffer);
+        Assert.Equal([ids[27]], served);
+    }
+
+    [Fact]
+    public async Task Seek_WithUnequalParts_FallsBackToTheSearch()
+    {
+        await using var server = new MockNntpServer();
+        var (bytes, ids) = PublishWithShortTail(server, [10_000, 4_000, 16_000, 10_000, 5_000]);
+        using var client = Pool(server, 4);
+        var metadata = new SegmentMetadataCache();
+        metadata.Store(ids[0], 0, 10_000);
+
+        foreach (var offset in new[] { 12_000, 15_000, 29_999, 30_000, 44_999, 13_999 })
+        {
+            await using var stream = new NzbFileStream(
+                ids, bytes.Length, client, articleBufferSize: 2, segmentMetadata: metadata);
+            stream.Seek(offset, SeekOrigin.Begin);
+            var one = new byte[1];
+            await stream.ReadExactlyAsync(one);
+            Assert.Equal(bytes[offset], one[0]);
+        }
+    }
+
+    [Fact]
+    public async Task AReaderThatOutrunsTheReadAhead_GetsAWiderWindow_AProbingOpenDoesNot()
+    {
+        await using var server = new MockNntpServer { CommandLatency = TimeSpan.FromMilliseconds(30) };
+        var (bytes, ids) = PublishWithShortTail(server, [.. Enumerable.Repeat(10_000, 60), 100]);
+        using var client = Pool(server, 20);
+        var metadata = new SegmentMetadataCache();
+        metadata.Store(ids[0], 0, 10_000);
+        NzbFileStream Open() => new(
+            ids, bytes.Length, client, articleBufferSize: 3, startupArticleBufferSize: 8, startupReadAheadSegments: 8,
+            segmentMetadata: metadata, maxArticleBufferSize: 10);
+
+        await using (var probe = Open())
+        {
+            probe.Seek(100_500, SeekOrigin.Begin);
+            await probe.ReadExactlyAsync(new byte[100]);
+            await Task.Delay(100);
+        }
+        Assert.InRange(server.MaxObservedConnections, 1, 4);
+
+        await using var stream = Open();
+        stream.Seek(100_500, SeekOrigin.Begin);
+        var rest = new byte[bytes.Length - 100_500];
+        await stream.ReadExactlyAsync(rest);
+
+        Assert.Equal(bytes[100_500..], rest);
+        Assert.InRange(server.MaxObservedConnections, 9, 11);
+    }
 }

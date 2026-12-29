@@ -11,8 +11,8 @@ namespace Streamarr.Usenet.Streams;
 
 /// <summary>
 /// A seekable, read-only view of the decoded file carried by an NZB's segments.
-/// Seeking uses interpolation search over the segments' yEnc part offsets, so a
-/// seek anywhere in the file costs only a handful of header probes.
+/// Posts cut a file into equal parts, so a seek computes its article from the part size
+/// and falls back to an interpolation search over the parts' yEnc offsets.
 /// </summary>
 public class NzbFileStream(
     string[] fileSegmentIds,
@@ -29,7 +29,8 @@ public class NzbFileStream(
     Action<SegmentTransferEvent>? onTransfer = null,
     int transientRetryCount = 0,
     Func<int, TimeSpan>? transientRetryDelay = null,
-    bool disableReadAhead = false
+    bool disableReadAhead = false,
+    int maxArticleBufferSize = 0
 ) : FastReadOnlyStream
 {
     private readonly bool _validated = ValidateArguments(
@@ -37,7 +38,8 @@ public class NzbFileStream(
         fileSize,
         articleBufferSize,
         startupArticleBufferSize,
-        startupReadAheadSegments);
+        startupReadAheadSegments,
+        maxArticleBufferSize);
     // Forward seeks up to this distance are served by draining the already-open inner
     // stream instead of tearing it down. A teardown discards the whole read-ahead
     // pipeline and costs a full interpolation re-probe, which is far more expensive
@@ -227,6 +229,9 @@ public class NzbFileStream(
         if (unconsumedFirst is not null)
             await unconsumedFirst.DisposeAsync().ConfigureAwait(false);
 
+        if (await OpenPredictedAsync(rangeStart, cancellationToken).ConfigureAwait(false) is { } predicted)
+            return predicted;
+
         var found = await SeekSegment(rangeStart, cancellationToken).ConfigureAwait(false);
         Stream? stream = null;
         try
@@ -246,17 +251,68 @@ public class NzbFileStream(
         }
     }
 
+    /// <summary>Opens the read-ahead at the article the part size points to; null when it is unknown or the article lies elsewhere.</summary>
+    private async Task<Stream?> OpenPredictedAsync(long rangeStart, CancellationToken cancellationToken)
+    {
+        if (KnownPartSize() is not { } partSize)
+            return null;
+        var index = checked((int)(rangeStart / partSize));
+        if (segmentMetadata!.TryGet(fileSegmentIds[index]) is { } known && !known.Contains(rangeStart))
+            return null;
+        var stream = GetMultiSegmentStream(index, cancellationToken);
+        try
+        {
+            if (stream is MultiSegmentStream segments
+                && await segments.OpenNextSegmentAsync(cancellationToken).ConfigureAwait(false)
+                && segmentMetadata.TryGet(fileSegmentIds[index]) is { } range
+                && range.Contains(rangeStart))
+            {
+                await stream.DiscardBytesAsync(rangeStart - range.StartInclusive, cancellationToken).ConfigureAwait(false);
+                return stream;
+            }
+        }
+        catch
+        {
+            await stream.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        await stream.DisposeAsync().ConfigureAwait(false);
+        return null;
+    }
+
+    /// <summary>The size of every part but the last, from the header of the first or the last article once one of them was read.</summary>
+    private long? KnownPartSize()
+    {
+        if (segmentMetadata is null || articleBufferSize == 0)
+            return null;
+        var fullParts = fileSegmentIds.Length - 1;
+        var partSize = segmentMetadata.TryGet(fileSegmentIds[0]) is { StartInclusive: 0 } first
+            ? first.Count
+            : fullParts > 0 && segmentMetadata.TryGet(fileSegmentIds[^1]) is { } last && last.StartInclusive % fullParts == 0
+                ? last.StartInclusive / fullParts
+                : 0;
+        return partSize > 0 && fullParts * partSize < fileSize && fileSize <= (fullParts + 1) * partSize ? partSize : null;
+    }
+
+    /// <summary>Starts the read-ahead at the current position before anything is read there.</summary>
+    internal async ValueTask PrepareAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_innerStream is not null || _position >= fileSize)
+            return;
+        _innerStream = await GetFileStream(_position, cancellationToken).ConfigureAwait(false);
+        _innerPosition = _position;
+    }
+
     private Stream GetMultiSegmentStream(
         int firstSegmentIndex,
         CancellationToken cancellationToken,
         Stream? openedFirstSegment = null)
     {
         var segmentIds = fileSegmentIds.AsMemory()[firstSegmentIndex..];
-        // The startup burst exists to hide cold-start latency at the head of the file. A
-        // mid-file open (every resume/seek — ffmpeg issues several probing opens per seek)
-        // must NOT re-arm it: each burst dumps a volley of concurrent High-priority reads
-        // into the shared connection pool exactly when a resume is already contended, and
-        // steady read-ahead is enough once playback is positioned.
+        // Only the head of the file bursts at once. A mid-file open may be one of ffmpeg's probes,
+        // so it starts small and its window grows once a reader really outruns it.
         var initialOpen = firstSegmentIndex == 0;
         return MultiSegmentStream.Create(
             segmentIds,
@@ -274,7 +330,8 @@ public class NzbFileStream(
             segmentMetadata: segmentMetadata,
             onTransfer: onTransfer,
             transientRetryCount: transientRetryCount,
-            transientRetryDelay: transientRetryDelay);
+            transientRetryDelay: transientRetryDelay,
+            maxArticleBufferSize: maxArticleBufferSize);
     }
 
     protected override void Dispose(bool disposing)
@@ -301,7 +358,8 @@ public class NzbFileStream(
         long length,
         int readAhead,
         int startupReadAhead,
-        int startupSegments)
+        int startupSegments,
+        int maxReadAhead)
     {
         ArgumentNullException.ThrowIfNull(segmentIds);
         if (segmentIds.Length == 0 || segmentIds.Length > 1_000_000)
@@ -310,6 +368,8 @@ public class NzbFileStream(
             throw new ArgumentOutOfRangeException(nameof(length));
         if (readAhead is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(readAhead));
+        if (maxReadAhead is < 0 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(maxReadAhead));
         if (startupReadAhead is < 0 or > 100)
             throw new ArgumentOutOfRangeException(nameof(startupReadAhead));
         if (startupSegments is < 0 or > 100)

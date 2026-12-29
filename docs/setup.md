@@ -340,6 +340,7 @@ Bind via `appsettings*.json` (`"Streamarr": { … }`) or env vars (`Streamarr__K
 | `MaxFallbackHops` | `3` | **(M7)** Max automatic fallback hops when a release resolves dead, so a fully-dead work fails fast. |
 | `HealthCacheTtlSeconds` | `1800` | **(M7)** How long a dead classification is remembered and fed back into ranking + fallback selection. `0` disables the health cache. |
 | `ArticleReadAheadCount` | `3` | Maximum adjacent articles downloaded concurrently and delivered in order. |
+| `ArticleMaxReadAheadCount` | `12` | Largest read-ahead window of one stream. The window grows from `ArticleReadAheadCount` only while the reader waits for articles (after a seek, on a slow or distant provider), so probing opens stay small. Never more than 3/5 of the connection budget. |
 | `ArticleDownloadRetryCount` | `2` | Whole-article retries after an interrupted transfer or yEnc validation failure. |
 | `SegmentCacheSizeMb` | `512` | Process-wide decoded-article LRU size. `0` disables caching and in-flight request deduplication. |
 | `FfprobePath` | `ffprobe` | Path to the `ffprobe` binary used to pre-probe the stream at resolve. |

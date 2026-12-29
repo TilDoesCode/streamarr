@@ -6,8 +6,8 @@ reads, record findings).*
 ## What is under test
 
 Each `GET /stream/{token}` opens a fresh view over the resolved media file and streams it
-with bounded parallel **read-ahead** (`Streamarr:ArticleReadAheadCount`, default 3 segments)
-via `MultiSegmentStream`. Articles are fully downloaded and yEnc-validated before delivery,
+with bounded parallel **read-ahead** (`Streamarr:ArticleReadAheadCount`, default 3 segments,
+growing to `ArticleMaxReadAheadCount` while the reader outruns it) via `MultiSegmentStream`. Articles are fully downloaded and yEnc-validated before delivery,
 with bounded whole-article retries after interrupted transfers. A process-wide,
 size-bounded decoded-article LRU (`SegmentCacheSizeMb`, default 512 MiB) deduplicates
 overlapping requests for the same message-id and serves later seeks without another NNTP
