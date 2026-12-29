@@ -1,8 +1,8 @@
 {
-  "version": "0.23.0",
-  "versionCode": 23000,
-  "runtimeVersion": "6b76d6df3983affea2f1777bb57a6fb1b0d4cf74",
-  "date": "2026-12-14T23:26:08.380Z",
-  "downloadURL": "https://github.com/TilDoesCode/streamarr/releases/download/v0.23.0/streamarr-android-tv-0.23.0.apk",
-  "localizedDescription": "Streamarr v0.23.0. Changes https://github.com/TilDoesCode/streamarr/releases/tag/v0.23.0"
+  "version": "0.24.0",
+  "versionCode": 24000,
+  "runtimeVersion": "8547ce85f0fcd81372ab4f801506aa0f68d391eb",
+  "date": "2026-12-29T06:49:54.921Z",
+  "downloadURL": "https://github.com/TilDoesCode/streamarr/releases/download/v0.24.0/streamarr-android-tv-0.24.0.apk",
+  "localizedDescription": "Streamarr v0.24.0. Changes https://github.com/TilDoesCode/streamarr/releases/tag/v0.24.0"
 }
