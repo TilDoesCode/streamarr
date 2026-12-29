@@ -111,6 +111,7 @@ public sealed class Fmp4Segmenter(
     {
         if (_editShift.Count > 0)
             Fmp4.ShiftDecodeTimes(moof, _editShift);
+        moof = Fmp4.ClampDecodeTimes(moof, _init!);
         var fragment = Fmp4.ParseSegment(moof, _init!);
         var video = fragment.Timings(_init!).FirstOrDefault(t => t.Handler == "vide");
         if (video is null)

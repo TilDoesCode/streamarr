@@ -207,6 +207,10 @@ no longer waits for detection: capability detection starts immediately at startu
   `movflags=+frag_discont` keep segment timestamps on the original timeline, so segments
   of a restarted run line up with the earlier ones. The served `init.mp4` is normalized
   and identical across restarts.
+- **No negative decode times.** Matroska stores the codec delay of AAC as a packet before zero, and a run can also be
+  aligned to an init with a smaller edit. Players reject a negative `tfdt` (ExoPlayer fails for good), so the segmenter
+  drops audio samples that lie mostly before zero and pulls the decode times of the others to zero without moving
+  their presentation (`Fmp4.ClampDecodeTimes`). Sync and all later samples stay as they are.
 - **Segment requests.** A finished segment is served immediately. A segment ffmpeg is
   about to produce is awaited. A request more than ~24 s beyond the encoder, or before
   the current run started, restarts ffmpeg with an input seek at that segment

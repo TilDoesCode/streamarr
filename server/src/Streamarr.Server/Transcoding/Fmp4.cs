@@ -130,6 +130,148 @@ public static class Fmp4
         }
     }
 
+    /// <summary>Players reject a negative <c>tfdt</c>. Leading audio that lies before zero (codec delay) is dropped, other samples keep their presentation time.</summary>
+    public static byte[] ClampDecodeTimes(byte[] moof, Fmp4Init init)
+    {
+        if (ParseSegment(moof, init).Fragments.All(f => f.BaseDecodeTime >= 0))
+            return moof;
+        var children = new List<byte[]>();
+        foreach (var (type, start, size, header) in Boxes(moof, 0, moof.Length).Where(b => b.Type == "moof").Take(1))
+        {
+            foreach (var (t, s, z, h) in Boxes(moof, start + header, start + size))
+            {
+                var box = moof.AsSpan(s, z).ToArray();
+                if (t != "traf" || ParseTraf(moof, s + h, s + z, init) is not { BaseDecodeTime: < 0 } fragment)
+                    children.Add(box);
+                else if (ClampTraf(box, h, fragment, init) is { } clamped)
+                    children.Add(clamped);
+            }
+        }
+        var result = Box("moof", children);
+        ShiftDataOffsets(result, result.Length - moof.Length);
+        return result;
+    }
+
+    private sealed record Sample(long DecodeTime, uint Size, uint Flags, long CompositionOffset);
+
+    private static byte[]? ClampTraf(byte[] traf, int header, Fmp4TrackFragment fragment, Fmp4Init init)
+    {
+        var track = init.Tracks.FirstOrDefault(t => t.TrackId == fragment.TrackId);
+        var (time, next, end) = (fragment.BaseDecodeTime, 0L, fragment.BaseDecodeTime + fragment.Duration);
+        var runs = new List<(int DataOffset, List<Sample> Samples)>();
+        uint defaultDuration = track?.DefaultSampleDuration ?? 0, defaultSize = 0, defaultFlags = track?.DefaultSampleFlags ?? 0;
+        foreach (var (type, start, size, h) in Boxes(traf, header, traf.Length))
+        {
+            var body = traf.AsSpan(start + h, size - h);
+            if (type is not ("tfhd" or "trun"))
+                continue;
+            var flags = BinaryPrimitives.ReadUInt32BigEndian(body) & 0x00FF_FFFF;
+            var reader = 8;
+            uint Next(ReadOnlySpan<byte> from)
+            {
+                reader += 4;
+                return BinaryPrimitives.ReadUInt32BigEndian(from[(reader - 4)..]);
+            }
+            if (type == "tfhd")
+            {
+                reader += ((flags & 0x01) != 0 ? 8 : 0) + ((flags & 0x02) != 0 ? 4 : 0);
+                if ((flags & 0x08) != 0) defaultDuration = Next(body);
+                if ((flags & 0x10) != 0) defaultSize = Next(body);
+                if ((flags & 0x20) != 0) defaultFlags = Next(body);
+                continue;
+            }
+            var count = (int)BinaryPrimitives.ReadUInt32BigEndian(body[4..]);
+            var dataOffset = (flags & 0x01) != 0 ? (int)Next(body) : throw new InvalidDataException("A trun without a data offset cannot be clamped.");
+            uint? firstFlags = (flags & 0x04) != 0 ? Next(body) : null;
+            var samples = new List<Sample>();
+            for (var i = 0; i < count; i++)
+            {
+                var duration = (flags & 0x100) != 0 ? Next(body) : defaultDuration;
+                var bytes = (flags & 0x200) != 0 ? Next(body) : defaultSize;
+                var sampleFlags = (flags & 0x400) != 0 ? Next(body) : i == 0 && firstFlags is { } first ? first : defaultFlags;
+                var offset = (flags & 0x800) == 0 ? 0 : body[0] == 0 ? Next(body) : (long)(int)Next(body);
+                if (track?.Handler == "soun" && next == 0 && -time * 2 > duration)
+                {
+                    dataOffset += (int)bytes;
+                }
+                else
+                {
+                    var clamped = Math.Max(time, next);
+                    samples.Add(new Sample(clamped, bytes, sampleFlags, track?.Handler == "soun" ? offset : time + offset - clamped));
+                    next = clamped + 1;
+                }
+                time += duration;
+            }
+            if (samples.Count > 0)
+                runs.Add((dataOffset, samples));
+        }
+        if (runs.Count == 0)
+            return null;
+
+        var starts = runs.SelectMany(r => r.Samples).Select(s => s.DecodeTime).Append(Math.Max(end, next)).ToList();
+        var boxes = new List<byte[]>();
+        foreach (var (type, start, size, h) in Boxes(traf, header, traf.Length))
+        {
+            if (type == "tfdt")
+            {
+                var body = new byte[12];
+                body[0] = 1;
+                BinaryPrimitives.WriteInt64BigEndian(body.AsSpan(4), starts[0]);
+                boxes.Add(Box("tfdt", [body]));
+            }
+            else if (type != "trun")
+            {
+                boxes.Add(traf.AsSpan(start, size).ToArray());
+            }
+        }
+        var index = 0;
+        foreach (var (dataOffset, samples) in runs)
+        {
+            var body = new byte[12 + samples.Count * 16];
+            BinaryPrimitives.WriteUInt32BigEndian(body, 0x0100_0F01);
+            BinaryPrimitives.WriteInt32BigEndian(body.AsSpan(4), samples.Count);
+            BinaryPrimitives.WriteInt32BigEndian(body.AsSpan(8), dataOffset);
+            for (var i = 0; i < samples.Count; i++, index++)
+            {
+                var entry = body.AsSpan(12 + i * 16);
+                BinaryPrimitives.WriteUInt32BigEndian(entry, (uint)(starts[index + 1] - starts[index]));
+                BinaryPrimitives.WriteUInt32BigEndian(entry[4..], samples[i].Size);
+                BinaryPrimitives.WriteUInt32BigEndian(entry[8..], samples[i].Flags);
+                BinaryPrimitives.WriteInt32BigEndian(entry[12..], (int)samples[i].CompositionOffset);
+            }
+            boxes.Add(Box("trun", [body]));
+        }
+        return Box("traf", boxes);
+    }
+
+    /// <summary>Moves every <c>trun</c>'s data offset after the <c>moof</c> in front of the data changed its size.</summary>
+    private static void ShiftDataOffsets(byte[] moof, int shift)
+    {
+        foreach (var traf in Boxes(moof, 8, moof.Length).Where(b => b.Type == "traf"))
+        {
+            foreach (var trun in Boxes(moof, traf.Start + traf.Header, traf.Start + traf.Size).Where(b => b.Type == "trun"))
+            {
+                var body = moof.AsSpan(trun.Start + trun.Header);
+                if ((body[3] & 0x01) != 0)
+                    BinaryPrimitives.WriteInt32BigEndian(body[8..], BinaryPrimitives.ReadInt32BigEndian(body[8..]) + shift);
+            }
+        }
+    }
+
+    private static byte[] Box(string type, List<byte[]> children)
+    {
+        var box = new byte[8 + children.Sum(c => c.Length)];
+        BinaryPrimitives.WriteUInt32BigEndian(box, (uint)box.Length);
+        System.Text.Encoding.ASCII.GetBytes(type, box.AsSpan(4));
+        var offset = 8;
+        foreach (var child in children)
+        {
+            child.CopyTo(box, offset);
+            offset += child.Length;
+        }
+        return box;
+    }
+
     /// <summary>Zeroes empty-edit durations so every restart's init segment presents the same timeline.</summary>
     public static byte[] NormalizeInit(byte[] data)
     {
