@@ -56,8 +56,10 @@ export const AUTO_RETRY_WINDOW_MS = 10 * 60_000;
 export const ONLINE_SETTLE_MS = 2_000;
 /** Quick seeks collapse into one after this pause: every one on a transcode (D31), elsewhere those while a seek still runs. */
 export const SEEK_DEBOUNCE_MS = 300;
-/** A rebuffer this soon after a seek is the seek's: the player starts on a thin buffer there. */
+/** A rebuffer this soon after a seek or a start belongs to it: the player begins on a thin buffer there. */
 export const SEEK_REBUFFER_MS = 10_000;
+/** With more than a segment loaded ahead the device is busy, not the source slow. */
+export const FULL_BUFFER_SECONDS = 8;
 /** A source that ends this long after its load without a picture had nothing to show (C31). */
 export const EMPTY_END_MS = 1_000;
 /** Failed subtitles come back on their own after this; one retry, then they stay off (C22). */

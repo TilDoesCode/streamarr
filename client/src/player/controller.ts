@@ -84,6 +84,7 @@ import { classify, type Classified } from '@/player/recovery/classify';
 import {
   EMPTY_END_MS,
   END_MARGIN_SECONDS,
+  FULL_BUFFER_SECONDS,
   INCIDENT_RESET_MS,
   LOAD_RETRY_RECENT_MS,
   AUDIO_RELOAD_MS,
@@ -434,7 +435,7 @@ export class PlaybackController {
   private lastClock: number | null = null;
   private liveSeekTried = false;
   private stallAfterSeek = false;
-  /** The stall counts for the repeated-stall rule: not one a seek caused. */
+  /** The stall counts for the repeated-stall rule. */
   private stallCounts = false;
   /** Subtitles turned off quietly in this stall to see whether they block AVPlayer (S4n, S9c D19). */
   private stallSubtitle: { index: number | null; id: string } | null = null;
@@ -465,6 +466,7 @@ export class PlaybackController {
   private stallPosition = 0;
   private readonly monitor: HealthMonitor;
   private settleUntil = 0;
+  private picturedAt = 0;
   /** A seek the clock has not passed yet. */
   private seekTarget: number | null = null;
   private stateSince = 0;
@@ -1893,6 +1895,7 @@ export class PlaybackController {
   private onPicture(fromClock = false): void {
     if (this.pictured) return;
     this.pictured = true;
+    this.picturedAt = Date.now();
     // A step's source: its spinner ran until this frame, a stall right now continues it (not a normal start's).
     if (this.confirmFrames) this.waitEndedAt = Date.now();
     // Only a start read from the clock (libVLC's "first frame", a time event) can be black; a frame counter confirms it.
@@ -2006,12 +2009,19 @@ export class PlaybackController {
     this.troubleAt = this.stallSince;
     this.stallPosition = this.engine?.getSnapshot().position ?? 0;
     this.stallAfterSeek = afterSeek || this.stallSince - this.seekAt < 2 * SPINNER_MS;
-    this.stallCounts = !this.stallAfterSeek && this.stallSince - this.seekAt >= SEEK_REBUFFER_MS;
+    this.stallCounts = !this.stallAfterSeek && this.sourceLooksSlow();
     if (this.stallCounts) this.stalls.started(this.stallSince);
     this.repairHold.stallStarted();
     if (this.playback?.method === 'direct') void this.refreshRepair();
     this.tickStatus();
     this.changed();
+  }
+
+  /** Not right after a start or a seek, and not with a well-filled buffer (a busy decoder). */
+  private sourceLooksSlow(): boolean {
+    const { buffered = 0, position = 0 } = this.engine?.getSnapshot() ?? {};
+    const begun = Math.max(this.seekAt, this.picturedAt);
+    return this.stallSince - begun >= SEEK_REBUFFER_MS && buffered - position < FULL_BUFFER_SECONDS;
   }
 
   /** The server's repair of this release, for the stall budget: its ETA while it moves, or that it gave up (C04). */

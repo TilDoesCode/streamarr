@@ -2365,6 +2365,7 @@ describe('matrix C — S4s: repeated short stalls and a stall during a server re
         100
       );
       const at = { now: 100 };
+      await stallThenPlay(at, 0, 10);
       await stallThenPlay(at, 6, 20);
       await stallThenPlay(at, 6, 20);
       expect(harness.server.sent('switch')).toHaveLength(0);
@@ -2419,6 +2420,29 @@ describe('matrix C — S4s: repeated short stalls and a stall during a server re
   );
 
   row(
+    'C03',
+    'rebuffers with a well-filled buffer are a busy device, not a slow source: no switch',
+    async () => {
+      jest.useFakeTimers();
+      const c = await playing(
+        {},
+        { method: 'remux', mediaInfo: { ...media, video: { height: 2160 } } } as never,
+        100
+      );
+      const at = { now: 100 };
+      await stallThenPlay(at, 0, 15);
+      for (let stall = 0; stall < 6; stall += 1) {
+        harness.engine.snapshot = { ...harness.engine.snapshot, buffered: at.now + 20 };
+        await stallThenPlay(at, 1, 5);
+      }
+      await settle();
+      expect(harness.server.sent('switch')).toHaveLength(0);
+      expect(harness.engine.sources).toHaveLength(1);
+      await c.stop();
+    }
+  );
+
+  row(
     'C08',
     'a transcode that rebuffers twice for more than 4 s lowers the quality at the second one',
     async () => {
@@ -2429,6 +2453,7 @@ describe('matrix C — S4s: repeated short stalls and a stall during a server re
         100
       );
       const at = { now: 100 };
+      await stallThenPlay(at, 0, 10);
       await stallThenPlay(at, 5, 30);
       expect(harness.server.sent('switch')).toHaveLength(0);
       harness.engine.emit({ type: 'buffering', buffering: true });
