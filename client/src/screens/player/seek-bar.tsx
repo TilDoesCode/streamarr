@@ -1,6 +1,6 @@
 'use no memo';
 import { useState, type RefObject } from 'react';
-import { View, type LayoutChangeEvent } from 'react-native';
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -239,6 +239,12 @@ export function ScrubBubble({
         paddingVertical: s(12),
         alignItems: 'center',
       }}>
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { borderRadius: s(24), backgroundColor: colors.glass.tinted, opacity: 0.55 },
+        ]}
+      />
       <Text
         testID="player-scrub-target"
         style={{
