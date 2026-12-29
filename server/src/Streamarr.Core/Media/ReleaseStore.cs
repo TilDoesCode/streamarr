@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace Streamarr.Core.Media;
 
 /// <summary>A release known to the server, keyed to the work it belongs to.</summary>
@@ -21,6 +19,12 @@ public interface IReleaseStore
     /// <summary>Atomically registers all work owners returned by one aggregation.</summary>
     void RegisterRange(IEnumerable<RegisteredRelease> releases);
 
+    /// <summary>Registers the releases of a listed work the store does not hold (any more); known ones keep their registration.</summary>
+    void EnsureRegistered(string workId, IEnumerable<Release> releases);
+
+    /// <summary>Every release registered for a work, in no particular order.</summary>
+    IReadOnlyList<RegisteredRelease> List(string workId);
+
     RegisteredRelease? Get(string releaseId, string? workId = null);
 
     /// <summary>Usable releases for one work in deterministic ranking order.</summary>
@@ -36,13 +40,17 @@ public interface IReleaseStore
     RegisteredRelease? FindFallback(string workId, string excludeReleaseId);
 }
 
+/// <summary>Bounded by distinct releases; drops whole works, the longest unused first, and never one of the latest registration.</summary>
 public sealed class InMemoryReleaseStore(
     IReleaseHealthCache? healthCache = null,
-    int maxEntries = 10_000) : IReleaseStore
+    int maxEntries = InMemoryReleaseStore.DefaultMaxEntries) : IReleaseStore
 {
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, RegisteredRelease>> _releases =
-        new(StringComparer.Ordinal);
-    private readonly object _registrationGate = new();
+    public const int DefaultMaxEntries = 100_000;
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, LinkedListNode<WorkEntry>> _works = new(StringComparer.Ordinal);
+    private readonly LinkedList<WorkEntry> _byLastUse = new();
+    private readonly Dictionary<string, string[]> _ownersByRelease = new(StringComparer.Ordinal);
 
     public void Register(string workId, Release release)
         => RegisterRange([new RegisteredRelease { WorkId = workId, Release = release }]);
@@ -51,51 +59,53 @@ public sealed class InMemoryReleaseStore(
     {
         ArgumentNullException.ThrowIfNull(releases);
         var registrations = releases.ToArray();
-        lock (_registrationGate)
+        lock (_gate)
         {
-            foreach (var releaseGroup in registrations.GroupBy(
-                         registered => registered.Release.ReleaseId,
-                         StringComparer.Ordinal))
-            {
-                if (!_releases.ContainsKey(releaseGroup.Key))
-                {
-                    while (_releases.Count >= Math.Max(1, maxEntries))
-                    {
-                        var victim = _releases.Keys.FirstOrDefault();
-                        if (victim is null || !_releases.TryRemove(victim, out _))
-                            break;
-                    }
-                }
-
-                var owners = _releases.GetOrAdd(
-                    releaseGroup.Key,
-                    static _ => new ConcurrentDictionary<string, RegisteredRelease>(StringComparer.Ordinal));
-                foreach (var registered in releaseGroup)
-                    owners[registered.WorkId] = registered;
-            }
+            foreach (var registered in registrations)
+                Add(registered);
+            Trim(registrations.Select(registered => registered.WorkId).ToHashSet(StringComparer.Ordinal));
         }
+    }
+
+    public void EnsureRegistered(string workId, IEnumerable<Release> releases)
+    {
+        ArgumentNullException.ThrowIfNull(releases);
+        var listed = releases.ToArray();
+        lock (_gate)
+        {
+            var known = Use(workId)?.Releases;
+            foreach (var release in listed)
+            {
+                if (known?.ContainsKey(release.ReleaseId) != true)
+                    Add(new RegisteredRelease { WorkId = workId, Release = release });
+            }
+            Trim([workId]);
+        }
+    }
+
+    public IReadOnlyList<RegisteredRelease> List(string workId)
+    {
+        lock (_gate)
+            return Use(workId)?.Releases.Values.ToArray() ?? [];
     }
 
     public RegisteredRelease? Get(string releaseId, string? workId = null)
     {
-        if (!string.IsNullOrWhiteSpace(workId))
-            return _releases.TryGetValue(releaseId, out var exactOwners)
-                ? exactOwners.GetValueOrDefault(workId)
-                : null;
-
-        // Backward-compatible callers that do not know the work get a stable owner. New
-        // hierarchy clients pass workId, which is required to disambiguate multi-episode
-        // releases registered under more than one episode.
-        return _releases.GetValueOrDefault(releaseId)?.Values
-            .OrderBy(registered => registered.WorkId, StringComparer.Ordinal)
-            .FirstOrDefault();
+        lock (_gate)
+        {
+            // Backward-compatible callers that do not know the work get a stable owner. New
+            // hierarchy clients pass workId, which is required to disambiguate multi-episode
+            // releases registered under more than one episode.
+            var owner = string.IsNullOrWhiteSpace(workId)
+                ? _ownersByRelease.GetValueOrDefault(releaseId)?.Min(StringComparer.Ordinal)
+                : workId;
+            return owner is null ? null : Use(owner)?.Releases.GetValueOrDefault(releaseId);
+        }
     }
 
     public IReadOnlyList<RegisteredRelease> FindUsable(string workId)
-        => _releases.Values
-            .SelectMany(owners => owners.Values)
-            .Where(r => r.WorkId == workId
-                        && !r.Release.Rejected
+        => List(workId)
+            .Where(r => !r.Release.Rejected
                         && r.Release.Health != ReleaseHealth.Dead
                         && !(healthCache?.IsDead(r.Release.ReleaseId) ?? false))
             .OrderByDescending(r => r.Release.Score)
@@ -113,4 +123,48 @@ public sealed class InMemoryReleaseStore(
 
     public RegisteredRelease? FindBest(string workId)
         => FindUsable(workId).FirstOrDefault();
+
+    private WorkEntry? Use(string workId)
+    {
+        if (!_works.TryGetValue(workId, out var node))
+            return null;
+        _byLastUse.Remove(node);
+        _byLastUse.AddFirst(node);
+        return node.Value;
+    }
+
+    private void Add(RegisteredRelease registered)
+    {
+        var workId = registered.WorkId;
+        var releaseId = registered.Release.ReleaseId;
+        var work = Use(workId) ?? (_works[workId] = _byLastUse.AddFirst(new WorkEntry(workId))).Value;
+        if (work.Releases.TryAdd(releaseId, registered))
+            _ownersByRelease[releaseId] = [.. _ownersByRelease.GetValueOrDefault(releaseId, []), workId];
+        else
+            work.Releases[releaseId] = registered;
+    }
+
+    private void Trim(HashSet<string> keep)
+    {
+        while (_ownersByRelease.Count > Math.Max(1, maxEntries)
+               && _byLastUse.Last is { } oldest
+               && !keep.Contains(oldest.Value.WorkId))
+        {
+            _byLastUse.Remove(oldest);
+            _works.Remove(oldest.Value.WorkId);
+            foreach (var releaseId in oldest.Value.Releases.Keys)
+            {
+                var owners = _ownersByRelease[releaseId].Where(owner => owner != oldest.Value.WorkId).ToArray();
+                if (owners.Length == 0)
+                    _ownersByRelease.Remove(releaseId);
+                else
+                    _ownersByRelease[releaseId] = owners;
+            }
+        }
+    }
+
+    private sealed record WorkEntry(string WorkId)
+    {
+        public Dictionary<string, RegisteredRelease> Releases { get; } = new(StringComparer.Ordinal);
+    }
 }

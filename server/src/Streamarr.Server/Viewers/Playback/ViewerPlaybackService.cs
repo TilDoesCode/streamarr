@@ -524,26 +524,9 @@ public sealed class ViewerPlaybackService(
             releaseId = recommended.ReleaseId;
             Update(playback, revision, p => p.RequestedReleaseId = releaseId);
         }
-        else if (releases.Get(releaseId, playback.Work.WorkId) is null)
+        else
         {
-            try
-            {
-                await catalog.RecommendedAsync(playback.Viewer, playback.Work, null, playback.AppLanguage, ct);
-            }
-            catch (ViewerProblem e)
-            {
-                logger.LogDebug("Re-ranking {WorkId} for playback {PlaybackId} failed: {Code}", playback.Work.WorkId, playback.Id, e.Code);
-            }
-            if (releases.Get(releaseId, playback.Work.WorkId) is null)
-            {
-                // A release of another title is a client mix-up (e.g. a version kept from the previous title), not a vanished one.
-                var otherTitle = releases.Get(releaseId) is not null;
-                if (otherTitle)
-                    logger.LogInformation("Viewer playback {PlaybackId} of {WorkId} asked for release {ReleaseId} of another title", playback.Id, playback.Work.WorkId, releaseId);
-                throw new PlaybackFailure("release_not_found",
-                    otherTitle ? "This version belongs to another title." : "This version is not known for the title (any more).",
-                    TrackSelector.Params(("releaseId", releaseId), ("reason", otherTitle ? "otherTitle" : "unknown")), [SuggestedActions.OtherVersion]);
-            }
+            await catalog.RequireReleaseAsync(playback.Viewer, playback.Work, releaseId, ct);
         }
 
         var observer = new HopObserver(this, playback, revision, releaseId);

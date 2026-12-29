@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Streamarr.Core.Media;
 using Streamarr.Server.Contracts;
 using Streamarr.Server.Services;
 using Streamarr.Server.Tests.Transcoding;
@@ -666,6 +667,81 @@ public sealed class ViewerPlaybackTests(ViewerPlaybackFactory factory) : IClassF
 
         Assert.Equal("release_not_found", Error(failed).GetProperty("code").GetString());
         Assert.Equal("unknown", Error(failed).GetProperty("params").GetProperty("reason").GetString());
+    }
+
+    private async Task<string> ListedAsync(HttpClient viewer, int index = 1)
+    {
+        var versions = await viewer.GetFromJsonAsync<JsonElement>($"/api/v1/viewer/catalog/works/{Movie}/versions?refresh=true");
+        return versions.GetProperty("versions")[index].GetProperty("releaseId").GetString()!;
+    }
+
+    private void Forget(string releaseId)
+    {
+        var store = factory.Services.GetRequiredService<IReleaseStore>();
+        store.ForgetEverything();
+        Assert.Null(store.Get(releaseId));
+    }
+
+    [Fact]
+    public async Task AListedVersion_StillPlays_WhenTheStoreForgotIt_WithoutAnIndexerSearch()
+    {
+        var (viewer, _) = await ViewerAsync("forgotten");
+        var listed = await ListedAsync(viewer);
+        var searches = factory.Newznab.Searches;
+        Forget(listed);
+
+        var ready = await ReadyAsync(viewer, Play(listed, AppleTv));
+
+        Assert.Equal(listed, ready.GetProperty("version").GetProperty("releaseId").GetString());
+        Assert.Equal(searches, factory.Newznab.Searches);
+    }
+
+    [Fact]
+    public async Task AVersionFromAnOldList_StillPlays_WhenListAndStoreForgotIt()
+    {
+        var (viewer, _) = await ViewerAsync("oldlist");
+        var listed = await ListedAsync(viewer);
+        Forget(listed);
+        factory.Clock.Advance(TimeSpan.FromHours(2));
+        (viewer, _) = await ViewerAsync("oldlist-later");
+
+        var ready = await ReadyAsync(viewer, Play(listed, AppleTv));
+
+        Assert.Equal(listed, ready.GetProperty("version").GetProperty("releaseId").GetString());
+    }
+
+    [Fact]
+    public async Task AVersionMissingFromTheCachedList_IsSearchedAgain_BeforeItCountsAsNotFound()
+    {
+        const string episode = "tmdb-tv-604-s02e01";
+        (string, long)[] both = [("Pack.Show.S02E01.1080p.WEB.H264-ONE", 2_000_000_000), ("Pack.Show.S02E01.1080p.WEB.H264-TWO", 2_500_000_000)];
+        factory.Newznab.Extra[(CatalogTmdbFake.PackShow, 2)] = both;
+        var (viewer, _) = await ViewerAsync("listedagain");
+        var listed = (await viewer.GetFromJsonAsync<JsonElement>($"/api/v1/viewer/catalog/works/{episode}/versions")).GetProperty("versions").EnumerateArray()
+            .Single(v => v.GetProperty("name").GetString()!.EndsWith("TWO", StringComparison.Ordinal)).GetProperty("releaseId").GetString()!;
+
+        factory.Newznab.Extra[(CatalogTmdbFake.PackShow, 2)] = [both[0]];
+        Forget(listed);
+        factory.Clock.Advance(TimeSpan.FromHours(2));
+        (viewer, _) = await ViewerAsync("listedagain-later");
+        var shorter = await viewer.GetFromJsonAsync<JsonElement>($"/api/v1/viewer/catalog/works/{episode}/versions");
+        Assert.Equal(1, shorter.GetProperty("versions").GetArrayLength());
+        factory.Newznab.Extra[(CatalogTmdbFake.PackShow, 2)] = both;
+        factory.Clock.Advance(TimeSpan.FromMinutes(2));
+
+        var ready = await ReadyAsync(viewer, Play(listed, AppleTv, workId: episode));
+
+        Assert.Equal(listed, ready.GetProperty("version").GetProperty("releaseId").GetString());
+    }
+
+    [Fact]
+    public async Task AMissingVersion_IsNotCalledNotFound_WhileNoIndexerAnswers()
+    {
+        var (viewer, _) = await ViewerAsync("indexersdown");
+
+        var failed = await WaitAsync(viewer, Id(await StartAsync(viewer, Play("rel-lost", AppleTv, workId: "tmdb-movie-505"))));
+
+        Assert.Equal("search_temporarily_unavailable", Error(failed).GetProperty("code").GetString());
     }
 
     [Fact]

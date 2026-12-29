@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Streamarr.Core.Media;
 using Streamarr.Server.Options;
 using Streamarr.Server.Persistence;
 using Streamarr.Server.Persistence.Entities;
@@ -67,6 +68,18 @@ public sealed class NzbCacheService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var entries = await db.CachedReleases.AsNoTracking().ToListAsync(ct);
         return entries.OrderByDescending(entry => entry.LastAccessedAt).ToList();
+    }
+
+    /// <summary>The works a release with a cached NZB was registered for; null when its NZB is not cached.</summary>
+    public async Task<IReadOnlyList<RegisteredRelease>?> GetRegistrationsAsync(string releaseId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var entity = await db.CachedReleases.AsNoTracking().SingleOrDefaultAsync(entry => entry.ReleaseId == releaseId, ct);
+        if (entity is null || !File.Exists(CachePath(entity.CacheFileName)))
+            return null;
+        return ReleaseRegistrationSerializer.DeserializeSafely(entity.ReleaseRegistrationJson)
+            .Where(registered => registered.Release.ReleaseId == releaseId)
+            .ToArray();
     }
 
     /// <summary>

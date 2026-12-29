@@ -143,4 +143,5 @@ public enum SearchOperation
     DebugSearch,
     TvSeason,
     ViewerVersions,
+    ReleaseRecovery,
 }

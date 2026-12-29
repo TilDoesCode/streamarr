@@ -174,6 +174,22 @@ public sealed class DownloadPrepareTests(ViewerDownloadFactory factory) : IClass
     }
 
     [Fact]
+    public async Task AListedVersion_IsStillPrepared_WhenTheStoreForgotIt()
+    {
+        var (viewer, _, _) = await Dl.ViewerAsync(factory, _admin, "prep-forgotten");
+        var releaseId = await ReleaseAsync(viewer, "1080p.WEB-DL.DDP5.1");
+        factory.Media.Sources[releaseId] = Mkv();
+        var store = factory.Services.GetRequiredService<Streamarr.Core.Media.IReleaseStore>();
+        store.ForgetEverything();
+        Assert.Null(store.Get(releaseId));
+
+        var id = (await Dl.PostAsync(viewer, Base, Prepare(releaseId, Dl.AndroidTv), 202)).GetProperty("downloadId").GetString()!;
+        var ready = await Dl.WaitAsync(viewer, id);
+
+        Assert.Equal("ready", ready.GetProperty("state").GetString());
+    }
+
+    [Fact]
     public async Task AnUnknownVersion_FailsWithReleaseNotFound()
     {
         var (viewer, _, _) = await Dl.ViewerAsync(factory, _admin, "prep-unknown");

@@ -50,6 +50,7 @@ public sealed partial class ViewerCatalogService(
     PlaybackPredictor predictor,
     IPlaybackMedia media,
     IReleaseStore releaseStore,
+    ReleaseRecovery releaseRecovery,
     ArtworkPaletteService palettes,
     CatalogSpecStore specs,
     ReleaseContainerStore containers,
@@ -381,9 +382,18 @@ public sealed partial class ViewerCatalogService(
         VersionList Releases, int? Runtime, int PackEpisodes, DateTimeOffset CheckedAt, bool FromCache, bool Incomplete, SeasonVersions? Season,
         bool Stale = false, int? RetryAfterSeconds = null);
 
-    /// <summary>Age gate, then the work's releases; null for a cached-only request whose list is not cached.</summary>
+    /// <summary>Age gate, then the work's releases; null for a cached-only request whose list is not cached. Every listed release stays playable.</summary>
     private async Task<WorkReleases?> WorkReleasesAsync(
         ViewerEntity viewer, WorkKey key, bool refresh, bool cachedOnly, CancellationToken ct, bool allowEarly = false)
+    {
+        var work = await LookupReleasesAsync(viewer, key, refresh, cachedOnly, ct, allowEarly);
+        if (work is not null)
+            releaseStore.EnsureRegistered(key.WorkId, work.Releases.Releases.Select(r => r.Release));
+        return work;
+    }
+
+    private async Task<WorkReleases?> LookupReleasesAsync(
+        ViewerEntity viewer, WorkKey key, bool refresh, bool cachedOnly, CancellationToken ct, bool allowEarly)
     {
         switch (key)
         {
@@ -474,6 +484,40 @@ public sealed partial class ViewerCatalogService(
         var languages = ViewerAudioLanguages.ForPlayback(play?.Preferences.AudioLanguage, appLanguage);
         var versions = (await VersionsAsync(viewer, key, refresh: false, cachedOnly: false, device: null, play, languages, ct, Legs(measuredBandwidthKbps))).Versions;
         return versions.FirstOrDefault(v => v.Recommended) ?? versions.FirstOrDefault();
+    }
+
+    /// <summary>Makes a requested version resolvable (cached NZB, cached list, new search); <c>release_not_found</c> only after a completed search.</summary>
+    public async Task RequireReleaseAsync(ViewerEntity viewer, WorkKey key, string releaseId, CancellationToken ct)
+    {
+        if (await FoundAsync())
+            return;
+        try
+        {
+            var work = await WorkReleasesAsync(viewer, key, refresh: false, cachedOnly: false, ct);
+            if (await FoundAsync())
+                return;
+            if (!OtherTitle() && work is { FromCache: true })
+            {
+                await WorkReleasesAsync(viewer, key, refresh: true, cachedOnly: false, ct);
+                if (await FoundAsync())
+                    return;
+            }
+        }
+        catch (ViewerProblem e) when (OtherTitle() || e.Status is not (StatusCodes.Status429TooManyRequests or StatusCodes.Status503ServiceUnavailable))
+        {
+            logger.LogDebug("Searching {WorkId} for release {ReleaseId} failed: {Code}", key.WorkId, releaseId, e.Code);
+        }
+
+        // A release of another title is a client mix-up (e.g. a version kept from the previous title), not a vanished one.
+        var otherTitle = OtherTitle();
+        logger.LogInformation("Release {ReleaseId} requested for {WorkId} is {Reason}", releaseId, key.WorkId, otherTitle ? "another title's" : "not listed by any indexer");
+        throw new PlaybackFailure("release_not_found",
+            otherTitle ? "This version belongs to another title." : "This version is not known for the title (any more).",
+            TrackSelector.Params(("releaseId", releaseId), ("reason", otherTitle ? "otherTitle" : "unknown")), [SuggestedActions.OtherVersion]);
+
+        async Task<bool> FoundAsync() => await releaseRecovery.FindLocalAsync(releaseId, key.WorkId, ct) is not null;
+
+        bool OtherTitle() => releaseStore.Get(releaseId, key.WorkId) is null && releaseStore.Get(releaseId) is not null;
     }
 
     /// <summary>Remembers the real container of a played version so its prediction matches the playback.</summary>

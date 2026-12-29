@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Streamarr.Core.Media;
 
 namespace Streamarr.Core.Tests.Media;
@@ -35,6 +37,84 @@ public sealed class ReleaseStoreTests
         Assert.Equal(
             ["release-a", "release-b"],
             store.FindUsable("work").Select(item => item.Release.ReleaseId));
+    }
+
+    [Fact]
+    public void AFreshList_StaysComplete_HoweverManyReleasesCameBefore()
+    {
+        var store = new InMemoryReleaseStore(maxEntries: 1_000);
+        for (var work = 0; work < 200; work++)
+        {
+            store.RegisterRange(Hashed(work).Select(release => new RegisteredRelease { WorkId = $"work-{work}", Release = release }));
+
+            for (var recent = Math.Max(0, work - 4); recent <= work; recent++)
+                Assert.All(Hashed(recent), release => Assert.NotNull(store.Get(release.ReleaseId, $"work-{recent}")));
+        }
+
+        Assert.Empty(store.List("work-0"));
+
+        static IEnumerable<Release> Hashed(int work) => Enumerable.Range(0, 200).Select(i => Release(
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{work}:{i}"))).ToLowerInvariant(), $"Title.{i}", i));
+    }
+
+    [Fact]
+    public void AWorkInUse_OutlivesUnusedOnes_AndIsDroppedAsAWhole()
+    {
+        var store = new InMemoryReleaseStore(maxEntries: 4);
+        Register(store, "played", "p1", "p2");
+        Register(store, "forgotten", "f1", "f2");
+        Assert.NotNull(store.Get("p1", "played"));
+
+        Register(store, "new", "n1");
+
+        Assert.Equal(["p1", "p2"], store.List("played").Select(r => r.Release.ReleaseId).Order());
+        Assert.Empty(store.List("forgotten"));
+        Assert.Null(store.Get("f1"));
+        Assert.Null(store.Get("f2"));
+    }
+
+    [Fact]
+    public void AListLargerThanTheBound_IsStillKeptWhole()
+    {
+        var store = new InMemoryReleaseStore(maxEntries: 2);
+        Register(store, "old", "o1");
+
+        store.RegisterRange(new[] { "a", "b", "c" }.Select(id => new RegisteredRelease { WorkId = "big", Release = Release(id, id, 1) }));
+
+        Assert.Equal(3, store.List("big").Count);
+        Assert.Empty(store.List("old"));
+    }
+
+    [Fact]
+    public void EnsureRegistered_BringsMissingReleasesBack_AndKeepsKnownRegistrations()
+    {
+        var store = new InMemoryReleaseStore();
+        store.Register("work", Release("known", "Known", 900));
+
+        store.EnsureRegistered("work", [Release("known", "Known", 1), Release("missing", "Missing", 500)]);
+
+        Assert.Equal(900, store.Get("known", "work")!.Release.Score);
+        Assert.Equal(500, store.Get("missing", "work")!.Release.Score);
+    }
+
+    [Fact]
+    public void ASeasonPack_StaysWithTheEpisodeInUse_WhenAnotherOneIsDropped()
+    {
+        var store = new InMemoryReleaseStore(maxEntries: 2);
+        Register(store, "e01", "pack", "single");
+        Register(store, "e02", "pack");
+
+        Register(store, "other", "x");
+
+        Assert.Null(store.Get("single"));
+        Assert.Null(store.Get("pack", "e01"));
+        Assert.Equal("e02", store.Get("pack")!.WorkId);
+    }
+
+    private static void Register(InMemoryReleaseStore store, string workId, params string[] releaseIds)
+    {
+        foreach (var id in releaseIds)
+            store.Register(workId, Release(id, id, 1));
     }
 
     private static Release Release(

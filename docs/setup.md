@@ -352,7 +352,7 @@ Bind via `appsettings*.json` (`"Streamarr": { … }`) or env vars (`Streamarr__K
 | `AllowLocalNzbFiles` | `false` | Test-only escape hatch for local NZB paths; keep disabled in production. |
 | `SearchCacheMaxEntries` | `1000` | Hard bound for the in-memory search cache. |
 | `HealthCacheMaxEntries` | `10000` | Hard bound for cached release-health classifications. |
-| `ReleaseStoreMaxEntries` | `10000` | Hard bound for the in-memory release lookup store. |
+| `ReleaseStoreMaxEntries` | `100000` | Distinct releases kept in memory for playback (about 200 MB when full). Beyond it the longest unused titles are dropped as a whole; the title listed last always stays, and a dropped release comes back from its cached NZB, the cached version list or a new search when it is played. |
 | `TmdbCacheMaxEntries` | `5000` | Hard bound for cached TMDB metadata. |
 | `ViewerVersionsCacheSeconds` | `600` | How long the viewer catalog reuses a ranked version list (per movie / per season) before searching the indexers again; `0` disables it. |
 | `ViewerPlaybackHeartbeatSeconds` | `60` | A ready viewer playback counts toward the viewer's max concurrent streams this long after its last progress report (heartbeat), ready, switch or HLS fetch of its remux/transcode (15–3600). |

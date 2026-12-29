@@ -174,6 +174,7 @@ public sealed class ViewerPlaybackFactory : WebApplicationFactory<Program>
             ["Streamarr:LoginAttemptsPerMinute"] = "1000",
             ["Streamarr:ViewerAuthAttemptsPerMinute"] = "1000",
             ["Streamarr:Search:PerIndexerRateLimitMilliseconds"] = "0",
+            ["Streamarr:ReleaseStoreMaxEntries"] = ReleaseStoreEviction.MaxEntries.ToString(),
             ["Streamarr:Indexers:0:Name"] = "playback-indexer",
             ["Streamarr:Indexers:0:BaseUrl"] = "https://indexer.playback.example",
             ["Streamarr:Indexers:0:ApiKey"] = "playback-indexer-key",
@@ -227,6 +228,19 @@ public sealed class ViewerPlaybackFactory : WebApplicationFactory<Program>
         if (disposing && Directory.Exists(_dir))
             Directory.Delete(_dir, recursive: true);
     }
+}
+
+/// <summary>Pushes every known release out of a test host's small store, like days of searches for other titles.</summary>
+public static class ReleaseStoreEviction
+{
+    public const int MaxEntries = 500;
+
+    public static void ForgetEverything(this Streamarr.Core.Media.IReleaseStore store)
+        => store.RegisterRange(Enumerable.Range(0, MaxEntries).Select(i => new Streamarr.Core.Media.RegisteredRelease
+        {
+            WorkId = "tmdb-movie-999999",
+            Release = new Streamarr.Core.Media.Release { ReleaseId = $"filler-{i}", Title = $"Filler.{i}", Indexer = "filler", SizeBytes = 1 },
+        }));
 }
 
 /// <summary>Registers releases for a work the way a search would.</summary>

@@ -342,6 +342,9 @@ A dead-and-exhausted response (e.g. `autoFallback: false` on a dead release):
 }
 ```
 
+A release the server no longer holds in memory is looked up again before it counts as missing:
+from its cached NZB, else, with a TMDB `workId`, by a new indexer search for that work.
+
 Errors: `404 release_not_found`; `422 no_playable_file` / `invalid_release` (the NZB
 has no playable media file, or is malformed); `502 usenet_unreachable` /
 `nzb_fetch_failed` (the provider or indexer could not be reached, or the indexer returned
@@ -1937,7 +1940,7 @@ directly.
 |---|---|
 | `release_dead` | The version (and every automatic fallback) is missing data and no repair helped; `params.releaseId`, `attempts`, `suggestedReleaseId` when another version exists. |
 | `repair_failed` | The PAR2 repair failed (`params.state`, `params.reason`). |
-| `no_versions` · `release_not_found` | No version exists / the `releaseId` is not a version of this work. `release_not_found` carries `params.releaseId` and `params.reason`: `otherTitle` when the id is a version of another title (a client sent the version of the previous title), `unknown` when the server knows no such version. A version keeps its id as long as it is listed; the same id plays again later (after a catalog refresh or a restart). |
+| `no_versions` · `release_not_found` | No version exists / the `releaseId` is not a version of this work. `release_not_found` carries `params.releaseId` and `params.reason`: `otherTitle` when the id is a version of another title (a client sent the version of the previous title), `unknown` when a completed search does not list it either. A version keeps its id as long as it is listed; the same id plays again later (after a catalog refresh or a restart). When the version is missing and the search is not possible right now, the code is that of the search (`search_temporarily_unavailable`, `capacity_reached`, `catalog_unavailable`) with `retry`. |
 | `transcoding_not_allowed` | Only a full transcode could play it and the profile may not transcode. |
 | `transcoding_unavailable` | Only a remux or transcode could play it and the server cannot run ffmpeg (`params.reason`: `transcoding_disabled`, `ffmpeg_unavailable`). |
 | `no_playable_method` · `no_more_methods` | No method of the device fits / every method was stepped down. |

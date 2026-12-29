@@ -278,24 +278,7 @@ public sealed class ViewerDownloadService(
         {
             await UpdateAsync(id, run, d => d.State = States.Resolving, ct);
             var requested = entity.RequestedReleaseId;
-            if (releases.Get(requested, work.WorkId) is null)
-            {
-                try
-                {
-                    await catalog.RecommendedAsync(viewer, work, null, null, ct);
-                }
-                catch (ViewerProblem e)
-                {
-                    logger.LogDebug("Re-ranking {WorkId} for download {DownloadId} failed: {Code}", work.WorkId, id, e.Code);
-                }
-                if (releases.Get(requested, work.WorkId) is null)
-                {
-                    var otherTitle = releases.Get(requested) is not null;
-                    throw new PlaybackFailure("release_not_found",
-                        otherTitle ? "This version belongs to another title." : "This version is not known for the title (any more).",
-                        TrackSelector.Params(("releaseId", requested), ("reason", otherTitle ? "otherTitle" : "unknown")), [SuggestedActions.OtherVersion]);
-                }
-            }
+            await catalog.RequireReleaseAsync(viewer, work, requested, ct);
 
             var attempts = new List<PlaybackAttemptDto>();
             ResolveResponse? resolved = null;

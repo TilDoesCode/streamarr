@@ -160,6 +160,7 @@ public sealed class ViewerDownloadFactory : WebApplicationFactory<Program>
             ["Streamarr:LoginAttemptsPerMinute"] = "1000",
             ["Streamarr:ViewerAuthAttemptsPerMinute"] = "1000",
             ["Streamarr:Search:PerIndexerRateLimitMilliseconds"] = "0",
+            ["Streamarr:ReleaseStoreMaxEntries"] = ReleaseStoreEviction.MaxEntries.ToString(),
             ["Streamarr:Indexers:0:Name"] = "download-indexer",
             ["Streamarr:Indexers:0:BaseUrl"] = "https://indexer.download.example",
             ["Streamarr:Indexers:0:ApiKey"] = "download-indexer-key",

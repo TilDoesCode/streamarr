@@ -332,6 +332,7 @@ public class ViewerCatalogFactory : WebApplicationFactory<Program>
             ["Streamarr:ViewerVersionsCacheSeconds"] = "600",
             ["Streamarr:SpecWarmup:Enabled"] = SpecWarmup ? "true" : "false",
             ["Streamarr:Search:PerIndexerRateLimitMilliseconds"] = "0",
+            ["Streamarr:ReleaseStoreMaxEntries"] = ReleaseStoreEviction.MaxEntries.ToString(),
             ["Streamarr:Indexers:0:Name"] = IndexerName,
             ["Streamarr:Indexers:0:BaseUrl"] = "https://indexer.catalog.example",
             ["Streamarr:Indexers:0:ApiKey"] = IndexerKey,

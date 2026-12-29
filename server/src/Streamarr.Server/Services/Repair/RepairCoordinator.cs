@@ -58,7 +58,7 @@ public sealed class RepairJobHandle
 /// and artifact-first serving. All PAR2 work runs through the low-priority NNTP path.
 /// </summary>
 public sealed class RepairCoordinator(
-    IReleaseStore releaseStore,
+    ReleaseRecovery releaseRecovery,
     NzbFetcher nzbFetcher,
     RepairNntpClient repairClient,
     RepairWorkspace workspace,
@@ -281,7 +281,7 @@ public sealed class RepairCoordinator(
         string? workId,
         CancellationToken ct)
     {
-        var registered = releaseStore.Get(releaseId, workId)
+        var registered = await releaseRecovery.FindLocalAsync(releaseId, workId, ct).ConfigureAwait(false)
             ?? throw new ReleaseNotFoundException(releaseId);
         var nzbUrl = registered.Release.NzbUrl
             ?? throw new NoPlayableFileException("The release has no NZB location on record.");

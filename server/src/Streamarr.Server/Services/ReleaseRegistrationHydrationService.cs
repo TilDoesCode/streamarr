@@ -7,11 +7,16 @@ namespace Streamarr.Server.Services;
 internal static class ReleaseRegistrationSerializer
 {
     internal const int MaxRegistrationsPerRelease = 1_024;
+    private const string CacheOnlyScheme = "cache://";
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
         MaxDepth = 16,
     };
+
+    /// <summary>Whether the registration was restored from the NZB cache, so only the cached NZB can serve it.</summary>
+    public static bool IsCacheOnly(RegisteredRelease registered)
+        => registered.Release.NzbUrl?.StartsWith(CacheOnlyScheme, StringComparison.Ordinal) == true;
 
     public static string Serialize(RegisteredRelease registered)
     {
@@ -73,7 +78,7 @@ internal static class ReleaseRegistrationSerializer
         }
     }
 
-    private static IReadOnlyList<RegisteredRelease> DeserializeSafely(string? json)
+    public static IReadOnlyList<RegisteredRelease> DeserializeSafely(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
             return [];
@@ -103,7 +108,7 @@ internal static class ReleaseRegistrationSerializer
             {
                 // Indexer download URLs commonly embed API keys. The NZB itself is already
                 // durable, so restart hydration needs only a non-secret cache-only locator.
-                NzbUrl = $"cache://{registered.Release.ReleaseId}",
+                NzbUrl = CacheOnlyScheme + registered.Release.ReleaseId,
             },
         };
     }

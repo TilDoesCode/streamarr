@@ -1,4 +1,5 @@
 using Streamarr.Core.Indexers;
+using Streamarr.Core.Media;
 using Streamarr.Core.Providers;
 using Streamarr.Core.Tmdb;
 using Streamarr.Usenet.Models;
@@ -242,7 +243,10 @@ public sealed class StreamarrOptions
 
     public int SearchCacheMaxEntries { get; set; } = 1_000;
     public int HealthCacheMaxEntries { get; set; } = 10_000;
-    public int ReleaseStoreMaxEntries { get; set; } = 10_000;
+
+    /// <summary>Distinct releases kept for playback; the longest unused titles are dropped first.</summary>
+    public int ReleaseStoreMaxEntries { get; set; } = InMemoryReleaseStore.DefaultMaxEntries;
+
     public int TmdbCacheMaxEntries { get; set; } = 5_000;
 
     /// <summary>How long the viewer catalog reuses a ranked version list before searching the indexers again (0 = never).</summary>

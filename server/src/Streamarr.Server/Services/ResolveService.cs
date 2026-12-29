@@ -26,6 +26,7 @@ public sealed class ResolveService(
     SessionManager sessionManager,
     FfprobeClient ffprobe,
     MediaProbeCache mediaProbeCache,
+    ReleaseRecovery releaseRecovery,
     IOptions<StreamarrOptions> options,
     ILogger<ResolveService> logger,
     RepairCoordinator? repairCoordinator = null,
@@ -156,6 +157,8 @@ public sealed class ResolveService(
         IResolveObserver? observer = null)
     {
         ct.ThrowIfCancellationRequested();
+        // Before the resolve gate: bringing a release back may search the indexers, which must not hold a resolve slot.
+        var requestedRegistration = await releaseRecovery.FindAsync(releaseId, workId, ct);
         var download = DownloadPreparation.Active;
         if (!_resolveGate.TryEnter(download))
         {
@@ -168,7 +171,6 @@ public sealed class ResolveService(
         // started real work and isn't a "stream" worth a permanent history row. Everything
         // past this point (thrown or graceful) is captured, so a crash mid-resolve still
         // leaves a debuggable trace (BRIEF §11 console).
-        var requestedRegistration = releaseStore.Get(releaseId, workId);
         var streamAttemptId = historyRecorder?.BeginAttempt(new StreamAttemptBegin
         {
             ReleaseId = releaseId,
@@ -351,7 +353,7 @@ public sealed class ResolveService(
             var preferRepair = options.Value.Repair.Policy == RepairPolicy.PreferRepair
                 && repairCoordinator is { Enabled: true };
             var next = autoFallback && hop < maxHops && !preferRepair
-                ? releaseStore.FindFallback(workId, currentId)
+                ? await releaseRecovery.FindFallbackAsync(workId, currentId, ct)
                 : null;
 
             if (next is null)
