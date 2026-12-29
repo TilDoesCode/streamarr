@@ -541,6 +541,8 @@ export type SheetItemProps = {
   onPress: () => void;
   /** Initial focus for remote and keyboard when the sheet opens (usually the selected option). */
   preferred?: boolean;
+  /** Description on the label's line, right-aligned: more options fit a long list. */
+  inlineDescription?: boolean;
 };
 
 /** Selectable option row inside a Sheet (audio track, subtitle, version). */
@@ -550,6 +552,7 @@ export function SheetItem({
   selected = false,
   onPress,
   preferred = false,
+  inlineDescription = false,
 }: SheetItemProps) {
   const design = useDesign();
   const roving = use(RovingContext);
@@ -573,6 +576,7 @@ export function SheetItem({
           description={description}
           selected={selected}
           radius={radius}
+          inline={inlineDescription}
         />
       </FocusLift>
     </Focusable>
@@ -584,11 +588,13 @@ function SheetItemSurface({
   description,
   selected,
   radius,
+  inline,
 }: {
   label: string;
   description?: string;
   selected: boolean;
   radius: number;
+  inline: boolean;
 }) {
   const design = useDesign();
   const { focus, hover, pressed } = useFocusState();
@@ -620,8 +626,18 @@ function SheetItemSurface({
           <Check size={iconSize} color={colors.accent.DEFAULT} strokeWidth={2.75} />
         ) : null}
       </View>
-      <View style={{ flex: 1, gap: design.px(2) }}>
-        <Text variant="body" style={{ fontFamily: selected ? fonts.bodySemiBold : fonts.body }}>
+      <View
+        style={
+          inline
+            ? { flex: 1, flexDirection: 'row', alignItems: 'center', gap: design.space.md }
+            : { flex: 1, gap: design.px(2) }
+        }>
+        <Text
+          variant="body"
+          style={[
+            { fontFamily: selected ? fonts.bodySemiBold : fonts.body },
+            inline && { flex: 1 },
+          ]}>
           {label}
         </Text>
         {description ? (

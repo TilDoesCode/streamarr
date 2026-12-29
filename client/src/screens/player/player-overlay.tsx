@@ -23,13 +23,7 @@ import {
 } from '@/components/icons';
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Platform,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type LayoutChangeEvent,
-} from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { VideoAirPlayButton } from 'expo-video';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
@@ -38,7 +32,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { languageName } from '@/browse/version-format';
 import { Glass, GlassButton, GlassGroup } from '@/components/glass';
 import { Scrim } from '@/components/media/scrim';
-import { CENTRED_ROW, FocusGuide, Focusable, FocusLift, tvFocus } from '@/components/focus';
+import { CENTRED_ROW, FocusGuide, tvFocus } from '@/components/focus';
 import { Text } from '@/components/ui/text';
 import type { PlaybackController } from '@/player/controller';
 import { clock as formatClock, scrubStep } from '@/player/format';
@@ -50,7 +44,7 @@ import {
   toggleFullscreen,
 } from '@/player/fullscreen';
 import { useRemoteKeys } from '@/player/remote-keys';
-import { useServerBuffer, type ServerRange } from '@/player/server-buffer';
+import { useServerBuffer } from '@/player/server-buffer';
 import { webSurfaceTap } from '@/player/surface-tap';
 import { useFadedOut } from '@/player/use-faded-out';
 import { useTVEvents } from '@/components/focus/use-tv-events';
@@ -69,11 +63,14 @@ import { colors, fonts, useDesign, useFocusGap } from '@/theme';
 
 import { largeTitleMaxWidth } from './header-geometry';
 import { PANELS, panelWidthOf, type PanelKind } from './player-panels';
+import { ScrubBubble, SeekBar } from './seek-bar';
 
 const HIDE_MS = 5000;
 /** The large header's title shrinks to this share of its size before it truncates. */
 const LARGE_TITLE_MIN_SCALE = 0.6;
+/** A scrub commits this long after the last key-down (a held key repeats sooner), and soon after its key-up. */
 const COMMIT_MS = 700;
+const COMMIT_AFTER_KEY_UP_MS = 300;
 // UIKit drops focus from views below alpha 0.01 or without interaction; the AVPlayer view would then eat the remote.
 const APPLE_TV = Platform.OS === 'ios' && Platform.isTV;
 const HIDDEN_ALPHA = APPLE_TV ? 0.011 : 0;
@@ -190,6 +187,7 @@ export function PlayerOverlay({
     else chipRefs.current.delete(panel);
   };
   const openFrom = (panel: PanelKind) => {
+    if (controller.phase === 'switching') return;
     opener.current = panel;
     onPanel(panel);
   };
@@ -278,23 +276,33 @@ export function PlayerOverlay({
     };
   });
 
-  useEffect(() => {
-    backRef.current = () => {
-      // A second Back before the re-render must see the overlay as hidden already (it would be swallowed).
-      if (!visible || hiddenByBack.current) return false;
-      hiddenByBack.current = true;
-      setVisible(false);
-      setScrub(null);
-      scrubRef.current = null;
-      return true;
-    };
-  });
-
   const showFlash = (text: string) => {
     setFlash(text);
     if (flashTimer.current) clearTimeout(flashTimer.current);
     flashTimer.current = setTimeout(() => setFlash(null), 700);
   };
+
+  const cancelScrub = () => {
+    if (commitTimer.current) clearTimeout(commitTimer.current);
+    commitTimer.current = null;
+    scrubRef.current = null;
+    setScrub(null);
+    hideLater();
+  };
+
+  useEffect(() => {
+    backRef.current = () => {
+      // A second Back before the re-render must see the overlay as hidden already (it would be swallowed).
+      if (!visible || hiddenByBack.current) return false;
+      if (scrubRef.current !== null) {
+        cancelScrub();
+        return true;
+      }
+      hiddenByBack.current = true;
+      setVisible(false);
+      return true;
+    };
+  });
 
   const commitScrub = () => {
     if (commitTimer.current) clearTimeout(commitTimer.current);
@@ -315,6 +323,12 @@ export function PlayerOverlay({
     commitTimer.current = setTimeout(commitScrub, commitAfter);
   };
 
+  /** The key was let go: another tap may follow at once, a held key is done. */
+  const commitSoon = () => {
+    if (commitTimer.current)
+      scrubTo(scrubRef.current ?? controller.position, COMMIT_AFTER_KEY_UP_MS);
+  };
+
   const scrubBy = (direction: -1 | 1, repeat: number) => {
     // The live position: the clock is coarse while the overlay is hidden.
     const base = scrubRef.current ?? controller.position;
@@ -331,22 +345,10 @@ export function PlayerOverlay({
     if (captureDpad) handOver.current = false;
   }, [captureDpad]);
 
-  // Android: the key whose press reached native focus; a captured ▼ (seek bar → row) must not move back on its key-up.
-  const pressedKey = useRef<string | null>(null);
-  // Keys keep the overlay up; ▼ on the button row moves to the seek bar (nothing focusable below).
+  // Keys keep the overlay up; ▲ from the button row reaches the seek bar above it by native focus.
   useTVEvents((event) => {
-    const keyAction = (event as { eventKeyAction?: number }).eventKeyAction;
-    if (keyAction === 0) {
-      pressedKey.current = captureDpad ? null : event.eventType;
-      return;
-    }
-    const pressed = pressedKey.current;
-    pressedKey.current = null;
-    if (!tv || !visible || suspended) return;
-    const native =
-      Platform.OS !== 'android' || keyAction === undefined || pressed === event.eventType;
-    if (event.eventType === 'down' && zone === 'buttons' && native) show('progress');
-    else hideLater();
+    if ((event as { eventKeyAction?: number }).eventKeyAction === 0) return;
+    if (tv && visible && !suspended) hideLater();
   });
 
   // To the button row: native focus at once and the D-pad handed back, so a quick ▶ never scrubs (S6x).
@@ -357,44 +359,49 @@ export function PlayerOverlay({
     return 'release' as const;
   };
 
-  useRemoteKeys(captureDpad, (action, _key, repeat) => {
-    switch (action) {
-      case 'toggle':
-        if (scrubRef.current !== null) commitScrub();
-        else controller.togglePlay();
-        show();
-        return;
-      case 'play':
-      case 'pause':
-        controller.setPaused(action === 'pause');
-        show();
-        return;
-      case 'back10':
-      case 'forward30':
-        // A ◀/▶ that raced the hand-over to the button row must not seek.
-        if (handOver.current) return;
-        scrubBy(action === 'back10' ? -1 : 1, repeat);
-        return;
-      case 'rewind':
-      case 'fastForward':
-        scrubBy(action === 'rewind' ? -1 : 1, repeat);
-        return;
-      case 'up':
-        return toButtons();
-      case 'down':
-        if (!visible || zone !== 'progress') return void show('progress');
-        return toButtons();
-      case 'stop':
-        onClose();
-        return;
-      case 'fullscreen':
-        toggleFullscreen();
-        return;
-      case 'mute':
-        toggleMute();
-        return;
-    }
-  });
+  useRemoteKeys(
+    captureDpad,
+    (action, _key, repeat) => {
+      switch (action) {
+        case 'toggle':
+          if (scrubRef.current !== null) commitScrub();
+          else controller.togglePlay();
+          show();
+          return;
+        case 'play':
+        case 'pause':
+          controller.setPaused(action === 'pause');
+          show();
+          return;
+        case 'back10':
+        case 'forward30':
+          // A ◀/▶ that raced the hand-over to the button row must not seek.
+          if (handOver.current) return;
+          scrubBy(action === 'back10' ? -1 : 1, repeat);
+          return;
+        case 'rewind':
+        case 'fastForward':
+          scrubBy(action === 'rewind' ? -1 : 1, repeat);
+          return;
+        case 'up':
+          // Nothing lies above the seek bar.
+          if (tv && visible && zone === 'progress') return show();
+          return toButtons();
+        case 'down':
+          return toButtons();
+        case 'stop':
+          onClose();
+          return;
+        case 'fullscreen':
+          toggleFullscreen();
+          return;
+        case 'mute':
+          toggleMute();
+          return;
+      }
+    },
+    commitSoon
+  );
 
   const fade = useAnimatedStyle(
     () => ({
@@ -494,17 +501,30 @@ export function PlayerOverlay({
     engine: pt('controls.engine'),
     info: pt('controls.info'),
   };
+  // A switch has no track info for a moment: the row keeps its chips and labels, so nothing jumps and focus stays.
+  const chips = { panels: panelButtons, labels: chipLabel };
+  const [keptChips, setKeptChips] = useState(chips);
+  if (info && JSON.stringify(chips) !== JSON.stringify(keptChips)) setKeptChips(chips);
+  const { panels: rowPanels, labels: rowLabels } = info ? chips : keptChips;
   const timeText = {
     fontSize: font(22, 14),
     lineHeight: font(30, 19),
     color: colors.foreground.DEFAULT,
   };
   // Narrow windows: the panel chips fold into one "More" button so the row never overflows.
-  const collapse = narrow && !tv && panelButtons.length > 2;
+  const collapse = narrow && !tv && rowPanels.length > 2;
   const chipText = barChipsLabelled(window.width, tv);
   const labelled = (panel: PanelKind) =>
     chipText &&
     (panel === 'audio' || panel === 'subtitles' || panel === 'version' || panel === 'info');
+
+  const switching =
+    controller.phase === 'switching' ? (
+      <Text testID="player-switching" variant="caption" tone="muted" numberOfLines={1}>
+        {pt('stepper.switching')}
+      </Text>
+    ) : null;
+  const barEdge = s(64) + s(36);
 
   return (
     <View
@@ -563,8 +583,8 @@ export function PlayerOverlay({
                   gap: s(14),
                   alignItems: 'flex-start',
                 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: barGap }}>
-                  {tv ? null : (
+                {tv ? null : (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: barGap }}>
                     <GlassButton
                       testID="player-close"
                       iconOnly
@@ -572,36 +592,9 @@ export function PlayerOverlay({
                       label={pt('controls.close')}
                       onPress={onClose}
                     />
-                  )}
-                  <Glass
-                    testID="player-now-playing"
-                    intensity="subtle"
-                    radius={s(20)}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: s(10),
-                      height: s(40),
-                      paddingHorizontal: s(18),
-                    }}>
-                    <View
-                      style={{
-                        width: s(10),
-                        height: s(10),
-                        borderRadius: s(5),
-                        backgroundColor: colors.success.DEFAULT,
-                      }}
-                    />
-                    <Text style={{ fontSize: font(18, 13), lineHeight: font(24, 17) }}>
-                      {pt('controls.nowPlaying')}
-                    </Text>
-                  </Glass>
-                  {controller.phase === 'switching' ? (
-                    <Text variant="caption" tone="muted">
-                      {pt('stepper.switching')}
-                    </Text>
-                  ) : null}
-                </View>
+                    {switching}
+                  </View>
+                )}
                 <Text
                   testID="player-title"
                   numberOfLines={1}
@@ -618,6 +611,7 @@ export function PlayerOverlay({
                   }}>
                   {title}
                 </Text>
+                {tv ? switching : null}
               </View>
             ) : (
               <View
@@ -641,24 +635,7 @@ export function PlayerOverlay({
                     onPress={onClose}
                   />
                 )}
-                <View style={{ flex: 1, gap: 2 }}>
-                  <View
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: design.space.sm }}>
-                    <View
-                      testID="player-now-playing"
-                      style={{
-                        width: 8,
-                        height: 8,
-                        borderRadius: 4,
-                        backgroundColor: colors.success.DEFAULT,
-                      }}
-                    />
-                    <Text variant="caption" tone="muted" numberOfLines={1}>
-                      {controller.phase === 'switching'
-                        ? pt('stepper.switching')
-                        : pt('controls.nowPlaying')}
-                    </Text>
-                  </View>
+                <View style={{ flex: 1 }}>
                   <Text
                     testID="player-title"
                     numberOfLines={1}
@@ -670,6 +647,9 @@ export function PlayerOverlay({
                     }}>
                     {title}
                   </Text>
+                  <View pointerEvents="none" style={styles.belowTitle}>
+                    {switching}
+                  </View>
                 </View>
               </View>
             )}
@@ -711,6 +691,16 @@ export function PlayerOverlay({
                 </GlassGroup>
               </View>
             )}
+            {large && scrub !== null && duration && barTop !== null ? (
+              <ScrubBubble
+                target={scrub}
+                from={controller.position}
+                duration={duration}
+                left={barEdge}
+                right={window.width - barEdge}
+                bottom={window.height - barTop + s(16)}
+              />
+            ) : null}
             {large ? (
               <Glass
                 testID="player-bar"
@@ -740,8 +730,7 @@ export function PlayerOverlay({
                   buffered={clock.buffered}
                   held={held}
                   duration={duration}
-                  scrubbing={scrub !== null}
-                  light
+                  scrubFrom={scrub === null ? null : controller.position}
                   label={pt('controls.seek')}
                   onFocus={() => {
                     rowFocused.current = false;
@@ -808,17 +797,17 @@ export function PlayerOverlay({
                     }}
                   />
                   <View style={{ flex: 1 }} />
-                  {panelButtons.map((panel) => (
+                  {rowPanels.map((panel) => (
                     <GlassButton
                       key={panel}
                       testID={`player-open-${panel}`}
                       icon={PANEL_ICONS[panel]}
                       iconOnly={!labelled(panel)}
                       tone={panelChipTone(openPanel === panel, tv)}
-                      label={labelled(panel) ? chipLabel[panel] : pt(`controls.${panel}`)}
+                      label={labelled(panel) ? rowLabels[panel] : pt(`controls.${panel}`)}
                       accessibilityLabel={
                         panel !== 'info' && panel !== 'quality' && panel !== 'engine'
-                          ? `${pt(`controls.${panel}`)}: ${chipLabel[panel]}`
+                          ? `${pt(`controls.${panel}`)}: ${rowLabels[panel]}`
                           : pt(`controls.${panel}`)
                       }
                       ref={chipRef(panel)}
@@ -877,8 +866,7 @@ export function PlayerOverlay({
                   buffered={clock.buffered}
                   held={held}
                   duration={duration}
-                  scrubbing={scrub !== null}
-                  light
+                  scrubFrom={scrub === null ? null : controller.position}
                   label={pt('controls.seek')}
                   onFocus={() => {
                     rowFocused.current = false;
@@ -903,7 +891,7 @@ export function PlayerOverlay({
                       justifyContent: 'flex-end',
                       gap: barGap,
                     }}>
-                    {panelButtons.map((panel) => (
+                    {rowPanels.map((panel) => (
                       <GlassButton
                         iconOnly
                         size={chip}
@@ -990,7 +978,7 @@ export function PlayerOverlay({
                         onPress={() => setMoreOpen((open) => !open)}
                       />
                     ) : null}
-                    {(collapse ? [] : panelButtons).map((panel) => (
+                    {(collapse ? [] : rowPanels).map((panel) => (
                       <GlassButton
                         iconOnly
                         size={chip}
@@ -1056,160 +1044,16 @@ export function PlayerOverlay({
   );
 }
 
-type SeekBarProps = {
-  seekRef: RefObject<View | null>;
-  position: number;
-  /** Seconds the player has buffered ahead. */
-  buffered: number;
-  /** Parts of the file the server already holds (fractions). */
-  held?: readonly ServerRange[];
-  duration: number;
-  scrubbing: boolean;
-  /** Aurora: white progress on the glass bar. */
-  light?: boolean;
-  label: string;
-  onFocus: () => void;
-  onScrub: (target: number) => void;
-  onScrubEnd: () => void;
-};
-
-/** Progress over the player's buffer over what the server holds; focusable on TV (◀/▶ scrub), draggable on touch and mouse. */
 /** A length the bar can show: finite and above zero, else 0 (unknown). */
 const knownLength = (seconds: number | undefined) =>
   seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
-
-function SeekBar({
-  seekRef,
-  position,
-  buffered,
-  held = [],
-  duration,
-  scrubbing,
-  light = false,
-  label,
-  onFocus,
-  onScrub,
-  onScrubEnd,
-}: SeekBarProps) {
-  const design = useDesign();
-  const [width, setWidth] = useState(0);
-  const fraction = (value: number) => (duration ? Math.min(1, Math.max(0, value / duration)) : 0);
-  const height = design.px(design.isTV ? 6 : 4);
-  const thumb = design.px(design.isTV ? 18 : 14);
-  const target = (x: number) => (width ? (x / width) * duration : 0);
-  const pan = Gesture.Pan()
-    .runOnJS(true)
-    .minDistance(0)
-    .onBegin((event) => onScrub(target(event.x)))
-    .onUpdate((event) => onScrub(target(event.x)))
-    .onFinalize(() => onScrubEnd());
-
-  const bar = (
-    <View
-      onLayout={(event: LayoutChangeEvent) => {
-        setWidth(event.nativeEvent.layout.width);
-      }}
-      style={{ height: thumb * 1.6, justifyContent: 'center' }}>
-      <View
-        style={{
-          height,
-          borderRadius: height,
-          backgroundColor: light ? colors.glass.subtle : colors.input,
-          overflow: 'hidden',
-        }}>
-        {held.map((range) => (
-          <View
-            key={range.start}
-            testID="player-seek-held"
-            style={{
-              position: 'absolute',
-              left: `${range.start * 100}%`,
-              top: 0,
-              bottom: 0,
-              width: `${(range.end - range.start) * 100}%`,
-              backgroundColor: colors.accent.hover,
-            }}
-          />
-        ))}
-        <View
-          testID="player-seek-buffered"
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: `${fraction(buffered) * 100}%`,
-            backgroundColor: colors.foreground.subtle,
-          }}
-        />
-        <View
-          style={{
-            position: 'absolute',
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: `${fraction(position) * 100}%`,
-            backgroundColor: light ? colors.foreground.DEFAULT : colors.accent.DEFAULT,
-          }}
-        />
-      </View>
-      <View
-        testID="player-seek-thumb"
-        pointerEvents="none"
-        style={{
-          display: duration ? 'flex' : 'none',
-          position: 'absolute',
-          left: `${fraction(position) * 100}%`,
-          marginLeft: -thumb / 2,
-          width: thumb,
-          height: thumb,
-          borderRadius: thumb,
-          backgroundColor: scrubbing ? colors.accent.DEFAULT : colors.foreground.DEFAULT,
-        }}
-      />
-    </View>
-  );
-
-  if (design.isTV)
-    return (
-      <Focusable
-        ref={seekRef}
-        testID="player-seek"
-        role="slider"
-        accessibilityLabel={label}
-        accessibilityValue={
-          duration
-            ? { min: 0, max: Math.round(duration), now: Math.round(position) }
-            : { text: formatClock(position) }
-        }
-        onFocus={onFocus}>
-        <FocusLift kind="none" radius={thumb * 0.8}>
-          {bar}
-        </FocusLift>
-      </Focusable>
-    );
-  return (
-    <GestureDetector gesture={pan}>
-      <View
-        testID="player-seek"
-        role="slider"
-        accessibilityLabel={label}
-        accessibilityValue={
-          duration
-            ? { min: 0, max: Math.round(duration), now: Math.round(position) }
-            : { text: formatClock(position) }
-        }>
-        {bar}
-      </View>
-    </GestureDetector>
-  );
-}
 
 const styles = StyleSheet.create({
   centre: { alignItems: 'center', justifyContent: 'center' },
   topShade: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottomShade: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   gone: { display: 'none' },
+  belowTitle: { position: 'absolute', top: '100%', left: 0, right: 0 },
 });
 
 /** AVRoutePickerView in a glass circle, sized like the other chips. */

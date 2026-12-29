@@ -73,4 +73,33 @@ describe('player panels on Android TV (inline, no Modal window above the video)'
     expect(mockModal).toHaveBeenCalled();
     expect(screen.queryByTestId('player-info-rows')).toBeNull();
   });
+
+  it('Subtitles: only the current track takes focus, never one row after the other', async () => {
+    onTV('android');
+    const subtitleTracks = Array.from({ length: 20 }, (_, index) => ({
+      index: index + 2,
+      language: 'en',
+      title: `Track ${index}`,
+      codec: 'subrip',
+    }));
+    await renderWithProviders(
+      <PlayerPanels
+        panel="subtitles"
+        onClose={jest.fn()}
+        controller={
+          {
+            ...controller,
+            playback: { method: 'direct', mediaInfo: { audioTracks: [], subtitleTracks } },
+            currentSubtitle: () => 7,
+          } as unknown as PlaybackController
+        }
+        title="Hope"
+      />
+    );
+    await waitFor(() => expect(tvFocus).toHaveBeenCalled());
+    const labels = (tvFocus as jest.Mock).mock.calls.map(
+      ([target]) => target?.props?.accessibilityLabel
+    );
+    expect(labels).toEqual([expect.stringContaining('Track 5')]);
+  });
 });

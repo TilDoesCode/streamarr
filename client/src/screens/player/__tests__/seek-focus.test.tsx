@@ -1,6 +1,6 @@
-import { act, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { createRef } from 'react';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import i18n from '@/i18n';
 import { tvFocus } from '@/components/focus/tv-focus';
@@ -13,7 +13,7 @@ import { PlayerOverlay } from '../player-overlay';
 type TVEvent = { eventType: string; eventKeyAction?: number };
 const mockTV = { listeners: new Set<(event: TVEvent) => void>() };
 const mockKeys = {
-  listener: null as ((event: { key: string; repeat: number }) => void) | null,
+  listener: null as ((event: { key: string; repeat: number; up?: boolean }) => void) | null,
   capture: [] as string[],
 };
 
@@ -70,11 +70,13 @@ const focusedIds = () =>
 
 /** Native player-keys press (only the key-down reaches JS) while the D-pad is captured. */
 const capturedKey = (key: string) => act(async () => mockKeys.listener?.({ key, repeat: 0 }));
+const releasedKey = (key: string) =>
+  act(async () => mockKeys.listener?.({ key, repeat: 0, up: true }));
 /** A react-native-tvos key event as Android reports it (0 = down, 1 = up). */
 const tvKey = (eventType: string, eventKeyAction: number) =>
   act(async () => mockTV.listeners.forEach((listener) => listener({ eventType, eventKeyAction })));
 
-function overlay(clock: Clock) {
+function overlay(clock: Clock, backRef = createRef<(() => boolean) | null>()) {
   return (
     <PlayerOverlay
       controller={controller}
@@ -83,7 +85,7 @@ function overlay(clock: Clock) {
       suspended={false}
       onPanel={jest.fn()}
       onClose={jest.fn()}
-      backRef={createRef()}
+      backRef={backRef}
     />
   );
 }
@@ -99,13 +101,13 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-describe('Android TV: focus leaves the seek bar (ROCK 4D: "kriegt man den Fokus da nicht mehr runter")', () => {
+/** ▲ on the row: native focus moves to the seek bar above it. */
+const toSeekBar = () => fireEvent(screen.getByTestId('player-seek'), 'focus', {});
+
+describe('Android TV: the D-pad follows the layout, the seek bar lies above the buttons', () => {
   it('▼ from the seek bar lands on the row and its key-up does not pull focus back', async () => {
     const view = await renderWithProviders(overlay({ position: 52, duration: 600, buffered: 60 }));
-    // ▼ on the row (native focus, nothing below): down + up reach React Native and move to the seek bar.
-    await tvKey('down', 0);
-    await tvKey('down', 1);
-    expect(focusedIds().at(-1)).toBe('player-seek');
+    await toSeekBar();
     expect(mockKeys.capture).toContain('dpad');
 
     // ▼ on the seek bar: player-keys takes the key-down, the key-up still reaches React Native.
@@ -126,23 +128,68 @@ describe('Android TV: focus leaves the seek bar (ROCK 4D: "kriegt man den Fokus 
 
   it('progress updates while the seek bar holds focus do not re-request focus', async () => {
     const view = await renderWithProviders(overlay({ position: 52, duration: 600, buffered: 60 }));
-    await tvKey('down', 0);
-    await tvKey('down', 1);
+    await toSeekBar();
     (tvFocus as jest.Mock).mockClear();
     for (let second = 53; second < 58; second++)
       await view.rerender(overlay({ position: second, duration: 600, buffered: second + 20 }));
     expect(tvFocus).not.toHaveBeenCalled();
   });
 
-  it('▲ from the seek bar also lands on the row', async () => {
+  it('▲ on the seek bar and ▼ on the row stay where they are: nothing lies beyond', async () => {
     await renderWithProviders(overlay({ position: 52, duration: 600, buffered: 60 }));
+    (tvFocus as jest.Mock).mockClear();
     await tvKey('down', 0);
     await tvKey('down', 1);
+    expect(tvFocus).not.toHaveBeenCalled();
+    await toSeekBar();
     (tvFocus as jest.Mock).mockClear();
     await capturedKey('up');
     await tvKey('up', 1);
-    expect(focusedIds()).not.toContain('player-seek');
-    expect(focusedIds().at(-1)).toBe('player-toggle');
+    expect(focusedIds()).not.toContain('player-toggle');
+    expect(mockKeys.capture).toContain('dpad');
+  });
+});
+
+describe('scrubbing with ◀/▶ on the seek bar', () => {
+  const seekTo = controller.seekTo as jest.Mock;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    seekTo.mockClear();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('shows where it goes, seeks once soon after the last key-up', async () => {
+    await renderWithProviders(overlay({ position: 52, duration: 600, buffered: 60 }));
+    await act(async () =>
+      fireEvent(screen.getByTestId('player-bar'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 800, width: 1700, height: 200 } },
+      })
+    );
+    await toSeekBar();
+    await capturedKey('left');
+    await releasedKey('left');
+    await act(async () => jest.advanceTimersByTime(200));
+    await capturedKey('left');
+    expect(screen.getByTestId('player-scrub-target')).toHaveTextContent('0:32');
+    expect(screen.getByTestId('player-scrub-bubble')).toHaveTextContent(/−0:20/);
+    expect(screen.getByTestId('player-seek-from')).toBeTruthy();
+    await releasedKey('left');
+    expect(seekTo).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(300));
+    expect(seekTo.mock.calls).toEqual([[32]]);
+    expect(screen.queryByTestId('player-scrub-bubble')).toBeNull();
+  });
+
+  it('Back drops the jump and keeps the controls', async () => {
+    const backRef = createRef<(() => boolean) | null>();
+    await renderWithProviders(overlay({ position: 52, duration: 600, buffered: 60 }, backRef));
+    await toSeekBar();
+    await capturedKey('right');
+    await act(async () => expect(backRef.current?.()).toBe(true));
+    await act(async () => jest.advanceTimersByTime(1_000));
+    expect(seekTo).not.toHaveBeenCalled();
+    expect(screen.getByTestId('player-overlay')).toBeOnTheScreen();
+    expect(screen.getByTestId('player-position')).toHaveTextContent('0:52');
   });
 });
 
@@ -188,6 +235,8 @@ describe('timeline layers', () => {
       [0, 40],
       [60, 10],
     ]);
-    expect(screen.getByTestId('player-seek-buffered').props.style.width).toBe('15%');
+    expect(StyleSheet.flatten(screen.getByTestId('player-seek-buffered').props.style).width).toBe(
+      '15%'
+    );
   });
 });

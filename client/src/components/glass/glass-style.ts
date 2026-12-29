@@ -40,7 +40,7 @@ export function glassEdge(radius: number): ViewStyle {
 /** Android TV glass without runtime blur: a smoked, tint-mixed base that keeps text legible over white art. */
 export const TV_GLASS = {
   alpha: 0.64,
-  /** Subtle surfaces carry only icons and white text (rail, now-playing pill). */
+  /** Subtle surfaces carry only icons and white text (rail). */
   subtleAlpha: 0.62,
   /** A lighter veil so a dark icon-only surface still reads as glass over dark ambient. */
   subtleVeil: 0.04,

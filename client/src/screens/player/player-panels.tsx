@@ -182,31 +182,33 @@ export function PlayerPanels({
             />
           ))
         : null}
-      {panel === 'subtitles' ? (
-        <>
-          <SheetItem
-            label={pt('subtitlesOff')}
-            selected={subtitle === null}
-            preferred={subtitle === null}
-            onPress={() => pick(() => controller.selectSubtitle(null))}
-          />
-          {(info?.subtitleTracks ?? []).map((track, _index, tracks) => (
+      {panel === 'subtitles'
+        ? [
             <SheetItem
-              key={track.index}
-              label={subtitleLabel(
-                track,
-                tracks,
-                (code) => languageName(code, locale, t),
-                pt('trackFallback', { index: track.index })
-              )}
-              description={subtitleDescription(track, pt)}
-              selected={subtitle === track.index}
-              preferred={subtitle === track.index}
-              onPress={() => pick(() => controller.selectSubtitle(track))}
-            />
-          ))}
-        </>
-      ) : null}
+              key="off"
+              label={pt('subtitlesOff')}
+              selected={subtitle === null}
+              preferred={subtitle === null}
+              onPress={() => pick(() => controller.selectSubtitle(null))}
+            />,
+            ...(info?.subtitleTracks ?? []).map((track, _index, tracks) => (
+              <SheetItem
+                key={track.index}
+                label={subtitleLabel(
+                  track,
+                  tracks,
+                  (code) => languageName(code, locale, t),
+                  pt('trackFallback', { index: track.index })
+                )}
+                description={subtitleDescription(track, pt)}
+                inlineDescription={glass}
+                selected={subtitle === track.index}
+                preferred={subtitle === track.index}
+                onPress={() => pick(() => controller.selectSubtitle(track))}
+              />
+            )),
+          ]
+        : null}
       {panel === 'quality'
         ? QUALITIES.map((height) => (
             <SheetItem
