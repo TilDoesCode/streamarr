@@ -28,6 +28,13 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "Known non-secret key of the in-process server in the seek benchmark"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(^|/)server/tools/seekbench/Program\.cs$''']
+regexes = ['''ApiKey\s*=\s*"seekbench-api-key-0123456789abcdef"''']
+
+[[allowlists]]
 description = "Historical loopback dev-world tokens; current evidence is redacted"
 condition = "AND"
 commits = ["0997c2ac106a955424d1b8b6d82161b93a9a6f52"]
