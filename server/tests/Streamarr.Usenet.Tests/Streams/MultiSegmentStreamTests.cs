@@ -36,7 +36,7 @@ public class MultiSegmentStreamTests
     [Fact]
     public void SegmentCache_KeepsWhatIsReadAgainAndAgain_WhilePlaybackPassesThrough()
     {
-        using var cache = new SegmentCache(1600);
+        using var cache = new SegmentCache(3200);
         cache.Store("header@t", new byte[100]);
         cache.Store("index@t", new byte[100]);
         for (var start = 0; start < 2; start++)
@@ -48,15 +48,15 @@ public class MultiSegmentStreamTests
         for (var i = 0; i < 100; i++)
         {
             cache.Store($"played-{i}@t", new byte[100]);
-            Assert.True(cache.GetGlobalStats().UsedBytes <= 1600);
+            Assert.True(cache.GetGlobalStats().UsedBytes <= 3200);
         }
 
         Assert.True(cache.TryGet("header@t", out _));
         Assert.True(cache.TryGet("index@t", out _));
         Assert.True(cache.TryGet("played-99@t", out _));
-        Assert.False(cache.TryGet("played-80@t", out _));
+        Assert.False(cache.TryGet("played-60@t", out _));
 
-        // The kept share is an eighth (two articles here): a third one releases the oldest, which then ages like any other.
+        // The kept share is a sixteenth (two articles here): a third one releases the oldest, which then ages like any other.
         for (var i = 0; i < 2; i++)
             Assert.True(cache.TryGet("played-99@t", out _));
         for (var i = 100; i < 200; i++)

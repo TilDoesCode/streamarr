@@ -5,8 +5,8 @@ namespace Streamarr.Usenet.Streams;
 /// <summary>
 /// Process-wide, size-bounded LRU cache for fully decoded NNTP articles. Concurrent
 /// callers requesting the same message-id share one download. Articles that are read
-/// again and again (container header and index, which every ffmpeg start needs) get an
-/// eighth of the capacity to themselves, so playback does not wash them out.
+/// again and again (container header and index, which every ffmpeg start needs) get a
+/// sixteenth of the capacity to themselves, so playback does not wash them out.
 /// </summary>
 public sealed class SegmentCache : IDisposable
 {
@@ -17,6 +17,7 @@ public sealed class SegmentCache : IDisposable
     }
 
     private const int HitsToKeep = 2;
+    private const int KeptShare = 16;
 
     private readonly object _sync = new();
     private readonly long _capacityBytes;
@@ -176,8 +177,8 @@ public sealed class SegmentCache : IDisposable
     {
         Unlink(entry);
         entry.Hits++;
-        Link(entry, keep: entry.Hits >= HitsToKeep && entry.Bytes.LongLength <= _capacityBytes / 8);
-        while (_keptBytes > _capacityBytes / 8 && _kept.First is { } oldest)
+        Link(entry, keep: entry.Hits >= HitsToKeep && entry.Bytes.LongLength <= _capacityBytes / KeptShare);
+        while (_keptBytes > _capacityBytes / KeptShare && _kept.First is { } oldest)
         {
             var released = _entries[oldest.Value];
             Unlink(released);
