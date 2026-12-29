@@ -195,6 +195,9 @@ public sealed class TranscodeStreamController(TranscodeSessionManager sessions, 
             await Response.Body.FlushAsync(ct);
             position = end;
             sent += parts.Sum(p => p.Size);
+            // The run stays in use while it is read: not idle, and no other player's position.
+            session.Touch();
+            session.UseRun(Requester());
         }
         session.NoteServed(sent);
     }
