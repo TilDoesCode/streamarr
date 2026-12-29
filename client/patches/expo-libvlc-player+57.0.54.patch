@@ -35,6 +35,21 @@ index 1a32e30..6ba9595 100644
    fun pauseDelay() = player.pauseDelay()
  
    fun cancelPauseDelay() = player.cancelPauseDelay()
+diff --git a/node_modules/expo-libvlc-player/android/src/main/java/expo/modules/libvlcplayer/managers/PictureInPictureManager.kt b/node_modules/expo-libvlc-player/android/src/main/java/expo/modules/libvlcplayer/managers/PictureInPictureManager.kt
+index 4bca6b8..bb3f87c 100644
+--- a/node_modules/expo-libvlc-player/android/src/main/java/expo/modules/libvlcplayer/managers/PictureInPictureManager.kt
++++ b/node_modules/expo-libvlc-player/android/src/main/java/expo/modules/libvlcplayer/managers/PictureInPictureManager.kt
+@@ -29,7 +29,9 @@ class PictureInPictureManager(
+ ) {
+   private val activity: Activity
+     get() = appContext.currentActivity ?: throw Exceptions.MissingActivity()
+-  private val fragmentActivity = activity as? FragmentActivity
++  // Streamarr: read when needed; the module loads before the first onResume, when there is no activity yet.
++  private val fragmentActivity: FragmentActivity?
++    get() = appContext.currentActivity as? FragmentActivity
+ 
+   private var pipFragment: PictureInPictureFragment? = null
+   private var pipReceiver: BroadcastReceiver? = null
 diff --git a/node_modules/expo-libvlc-player/android/src/main/java/expo/modules/libvlcplayer/player/MediaPlayer.kt b/node_modules/expo-libvlc-player/android/src/main/java/expo/modules/libvlcplayer/player/MediaPlayer.kt
 index da483e9..0800380 100644
 --- a/node_modules/expo-libvlc-player/android/src/main/java/expo/modules/libvlcplayer/player/MediaPlayer.kt

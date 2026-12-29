@@ -116,11 +116,8 @@ Grouped by device. None of these can be closed from code or an emulator.
 ## Tests and tooling
 
 - **R1 release builds (2026-10-05):**
-  - Android release startup abort, 1 of 13 phone cold starts (not reproduced in 10 more): SIGABRT on mqt_v_js,
-    `[runtime not ready]: Exception in HostFunction: The current activity is no longer available` at the first native call
-    (`expo-modules-core NativeModulesProxy` ← `expo/src/Expo.fx`). Library-level startup race → watch on real hardware;
-    upstream issue if it repeats. Stack in journal/R1.md.
-    **Repeats (2026-12-29):** TV emulator, cold starts: 0.23.0 12 of 20, 0.24.0 9 of 20 → fix it (journal/REL-0.24.0.md).
+  - Android release startup abort (`The current activity is no longer available`): fixed in 0.24.1 — the VLC module read
+    the activity while loading, before the first `onResume` (journal/REL-0.24.1.md).
   - Reanimated `synchronouslyUpdateUIProps … Unable to find SurfaceMountingManager`: fixed in code in F12 (see Fixed);
     confirm in Q2 on a release build that the log is gone at player close (Google TV) and on the phone R8 build.
   - R8 + resource shrinking: APK 105.1 → 94.3 MB, dex 49.6 → 18.3 MB, smoke (start, session, Home, detail, play) passes, but
